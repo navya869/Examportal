@@ -1,4 +1,0 @@
-project_id = "exam-portal"
-
-[functions.razorpay-webhook]
-verify_jwt = false

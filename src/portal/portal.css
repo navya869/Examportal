@@ -4,6 +4,33 @@
   background: #f7f6fb;
 }
 
+.portal-loading {
+  margin: 0;
+  padding: 48px 20px;
+  color: #777487;
+  text-align: center;
+}
+
+.local-privacy-note {
+  margin: -13px 0 22px;
+  padding: 12px 14px;
+  border: 1px solid #e6e1f1;
+  border-radius: 7px;
+  color: #6f6a80;
+  background: #fdfcff;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.local-intent-error {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 31;
+  max-width: min(420px, calc(100% - 36px));
+  box-shadow: 0 8px 26px rgba(43, 35, 75, .12);
+}
+
 .portal-header {
   position: sticky;
   z-index: 20;

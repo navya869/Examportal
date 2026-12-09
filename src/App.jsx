@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { categories, examFormats, navigationItems } from './data/catalog.js'
-import Portal from './portal/Portal.jsx'
+
+const Portal = lazy(() => import('./portal/LocalPortal.jsx'))
 
 const currentYear = new Date().getFullYear()
 const heroSlides = [
@@ -233,7 +234,7 @@ function Hero() {
             <a className="button button-primary" href="#categories">Explore categories <Icon name="arrow" size={18} /></a>
             <a className="text-link" href="#about">Our approach <Icon name="arrow" size={15} /></a>
           </div>
-          <div className="hero-footnote"><span className="footnote-star">✳</span> Free practice · Weekly papers · Clear results</div>
+          <div className="hero-footnote"><span className="footnote-star">✳</span> Free practice · Pro paper previews · Clear results</div>
         </div>
         <HeroPreview />
       </div>
@@ -354,7 +355,7 @@ function ExamCatalog({ onOpenExam }) {
             </article>
           ))}
         </div>
-        <p className="catalog-note">Every category includes free practice and a Pro weekly paper. Paid paper availability follows its published week.</p>
+        <p className="catalog-note">Pro prices are shown for reference only. Weekly publishing and checkout are not available in this browser-only version.</p>
       </div>
     </section>
   )
@@ -367,7 +368,7 @@ function AccessSection() {
         <div className="access-intro">
           <div className="eyebrow eyebrow-light"><span className="eyebrow-line" /> SIMPLE, CLEAR ACCESS</div>
           <h2>Start where you are.<br /><span>Go as far as you want.</span></h2>
-          <p>Start with free practice or choose a Pro weekly paper. Each paper’s price appears before checkout, with no recurring subscription.</p>
+          <p>Practice free in your browser. Pro prices are illustrative; payment and paid-paper access are not available in this version.</p>
           <a className="button button-light" href="#exams">Explore practice <Icon name="arrow" size={18} /></a>
           <span className="access-footnote"><Icon name="check" size={15} /> No payment needed to explore</span>
         </div>
@@ -383,14 +384,14 @@ function AccessSection() {
             <a href="#exams" className="access-card-link">Browse free practice <Icon name="arrow" size={16} /></a>
           </article>
           <article className="access-card access-card-premium">
-            <div className="access-card-head"><span className="access-icon"><Icon name="spark" size={19} /></span><span className="access-tag">PRO · WEEKLY PAPERS</span></div>
-            <h3>Pro weekly paper</h3>
-            <div className="access-price"><strong>Under ₹100</strong><span>per paper · one-time</span></div>
-            <p>A fresh paper can be published each week. Admins set the paper, and its exact price is shown before checkout.</p>
+            <div className="access-card-head"><span className="access-icon"><Icon name="spark" size={19} /></span><span className="access-tag">PRO · PRICE PREVIEW</span></div>
+            <h3>Pro paper preview</h3>
+            <div className="access-price"><strong>Under ₹100</strong><span>illustrative price</span></div>
+            <p>Indicative pricing for a future paid-paper service. Weekly publishing and checkout are not connected in this edition.</p>
             <div className="access-card-rule" />
-            <div className="access-benefit"><Icon name="check" size={16} /> One attempt per purchased paper</div>
-            <div className="access-benefit"><Icon name="check" size={16} /> No recurring subscription</div>
-            <a href="#exams" className="access-card-link">Explore exam formats <Icon name="arrow" size={16} /></a>
+            <div className="access-benefit"><Icon name="check" size={16} /> No payment is accepted here</div>
+            <div className="access-benefit"><Icon name="check" size={16} /> Paid papers stay locked</div>
+            <a href="#exams" className="access-card-link">View practice formats <Icon name="arrow" size={16} /></a>
           </article>
         </div>
       </div>
@@ -513,11 +514,13 @@ function App() {
 
   if (portalOpen) {
     return (
-      <Portal
-        examIntent={examIntent}
-        onExamIntentHandled={() => setExamIntent(null)}
-        onClose={() => { setPortalOpen(false); setExamIntent(null) }}
-      />
+      <Suspense fallback={<div className="portal-shell"><p className="portal-loading">Loading local practice papers…</p></div>}>
+        <Portal
+          examIntent={examIntent}
+          onExamIntentHandled={() => setExamIntent(null)}
+          onClose={() => { setPortalOpen(false); setExamIntent(null) }}
+        />
+      </Suspense>
     )
   }
 

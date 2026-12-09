@@ -1,0 +1,824 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { categories, examFormats } from '../data/catalog.js'
+import { localFreePapers } from '../data/localPapers.js'
+import { getFacePose, isFaceTurned } from './facePose.js'
+import { LOCAL_ATTEMPTS_KEY, readLocalAttempts, scoreLocalPaper, writeLocalAttempts } from './localExamStore.js'
+import { resultFeedback } from './resultFeedback.js'
+import './portal.css'
+
+const warningLimit = 5
+const freePaperById = new Map(localFreePapers.map((paper) => [paper.id, paper]))
+const paidFormats = examFormats.filter((format) => format.accessType === 'paid')
+
+function messageFrom(error, fallback) {
+  return error instanceof Error ? error.message : fallback
+}
+
+function makeWarning(type) {
+  const createdAt = Date.now()
+  return { id: `${createdAt}-${type}`, type, createdAt }
+}
+
+function formatDate(value) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+}
+
+function formatMoney(priceMinor) {
+  return `₹${(priceMinor / 100).toFixed(0)}`
+}
+
+function readInitialAttempts() {
+  try {
+    return { attempts: readLocalAttempts(window.localStorage), error: '' }
+  } catch (error) {
+    return { attempts: [], error: messageFrom(error, 'Browser storage is unavailable. Progress will not persist.') }
+  }
+}
+
+function newAttempt(paper, fullscreenEntered, attentionMonitoring) {
+  const startedAt = Date.now()
+  return {
+    id: globalThis.crypto?.randomUUID?.() || `attempt-${startedAt}-${Math.random().toString(16).slice(2)}`,
+    paperId: paper.id,
+    status: 'in_progress',
+    startedAt,
+    expiresAt: startedAt + paper.durationSeconds * 1000,
+    answers: {},
+    reviewed: [],
+    warnings: [],
+    warningCount: 0,
+    fullscreenEntered,
+    attentionMonitoring,
+  }
+}
+
+export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }) {
+  const [initial] = useState(readInitialAttempts)
+  const [attempts, setAttempts] = useState(initial.attempts)
+  const attemptsRef = useRef(initial.attempts)
+  const [storageError, setStorageError] = useState(initial.error)
+  const [selectedCategory, setSelectedCategory] = useState('All')
+  const [selectedPaper, setSelectedPaper] = useState(null)
+  const [activeAttempt, setActiveAttempt] = useState(null)
+  const [activeResult, setActiveResult] = useState(null)
+  const [purchasePrompt, setPurchasePrompt] = useState(null)
+  const [stream, setStream] = useState(null)
+  const streamRef = useRef(null)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [notice, setNotice] = useState('')
+
+  function persistAttempts(nextAttempts) {
+    attemptsRef.current = nextAttempts
+    setAttempts(nextAttempts)
+    try {
+      writeLocalAttempts(window.localStorage, nextAttempts)
+      setStorageError('')
+    } catch (error) {
+      setStorageError(`Your current session is still available, but this browser could not save it: ${messageFrom(error, 'storage is unavailable')}`)
+    }
+  }
+
+  function saveAttempt(updatedAttempt) {
+    const previous = attemptsRef.current
+    const index = previous.findIndex((attempt) => attempt.id === updatedAttempt.id)
+    const next = index === -1
+      ? [...previous, updatedAttempt]
+      : previous.map((attempt) => attempt.id === updatedAttempt.id ? updatedAttempt : attempt)
+    persistAttempts(next)
+  }
+
+  async function beginAttempt(paper, settings) {
+    setErrorMessage('')
+    setNotice('')
+    let cameraStream = null
+    let fullscreenEntered = false
+    try {
+      if (settings.useCamera) {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser does not support camera access.')
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      }
+
+      if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+        try {
+          await document.documentElement.requestFullscreen()
+          fullscreenEntered = Boolean(document.fullscreenElement)
+        } catch {
+          fullscreenEntered = false
+        }
+      }
+
+      const savedAttempt = attemptsRef.current.find((attempt) => (
+        attempt.paperId === paper.id && attempt.status === 'in_progress'
+      ))
+      const attempt = savedAttempt
+        ? { ...savedAttempt, fullscreenEntered, attentionMonitoring: settings.attentionMonitoring }
+        : newAttempt(paper, fullscreenEntered, settings.attentionMonitoring)
+
+      if (!savedAttempt) saveAttempt(attempt)
+      setStream(cameraStream)
+      setSelectedPaper(null)
+      setActiveResult(null)
+      setActiveAttempt(attempt)
+      onExamIntentHandled?.()
+    } catch (error) {
+      cameraStream?.getTracks().forEach((track) => track.stop())
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+      setErrorMessage(messageFrom(error, 'Unable to start the practice paper.'))
+      throw error
+    }
+  }
+
+  function finishAttempt(attempt, paper, reason) {
+    const completed = {
+      ...attempt,
+      status: 'submitted',
+      submittedAt: Date.now(),
+      submissionReason: reason,
+      result: scoreLocalPaper(paper, attempt.answers),
+    }
+    saveAttempt(completed)
+    setActiveAttempt(null)
+    setActiveResult({ attempt: completed, paper })
+    stream?.getTracks().forEach((track) => track.stop())
+    setStream(null)
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  }
+
+  function clearSavedAttempts() {
+    if (!window.confirm('Clear all attempts and results saved in this browser? This cannot be undone.')) return
+    try {
+      window.localStorage.removeItem(LOCAL_ATTEMPTS_KEY)
+      attemptsRef.current = []
+      setAttempts([])
+      setStorageError('')
+      setNotice('Local attempts and results have been cleared.')
+    } catch (error) {
+      setStorageError(messageFrom(error, 'Unable to clear local exam data.'))
+    }
+  }
+
+  useEffect(() => {
+    streamRef.current = stream
+  }, [stream])
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  }, [])
+
+  const intentFreePaper = examIntent?.accessType === 'free'
+    ? localFreePapers.find((paper) => paper.examSlug === examIntent.slug)
+    : null
+  const intentPaidFormat = examIntent?.accessType === 'paid'
+    ? paidFormats.find((format) => format.examSlug === examIntent.slug)
+    : null
+  const preflightPaper = selectedPaper || intentFreePaper
+  const filteredPapers = selectedCategory === 'All'
+    ? localFreePapers
+    : localFreePapers.filter((paper) => {
+        const category = categories.find((item) => item.short === selectedCategory)
+        return paper.examSlug === category?.freeExamSlug
+      })
+  const attemptsByPaper = new Map()
+  for (const attempt of attempts) {
+    const previous = attemptsByPaper.get(attempt.paperId)
+    if (!previous || attempt.startedAt > previous.startedAt) attemptsByPaper.set(attempt.paperId, attempt)
+  }
+
+  return (
+    <div className="portal-shell local-portal">
+      <header className="portal-header">
+        <a className="portal-brand" href="#home" onClick={(event) => { event.preventDefault(); if (!activeAttempt) onClose() }}>
+          <span className="portal-brand-mark">E</span>
+          <span>exam<span>portal</span></span>
+        </a>
+        <div className="portal-header-actions">
+          <span className="portal-role">Local practice · no account</span>
+          <button className="portal-quiet-button" type="button" onClick={onClose} disabled={Boolean(activeAttempt)}>
+            {activeAttempt ? 'Exam in progress' : 'Back to website'}
+          </button>
+        </div>
+      </header>
+
+      {activeAttempt ? (
+        <LocalExamRunner
+          attempt={activeAttempt}
+          paper={freePaperById.get(activeAttempt.paperId)}
+          stream={stream}
+          onSave={saveAttempt}
+          onFinish={finishAttempt}
+          onError={setErrorMessage}
+          storageError={storageError}
+        />
+      ) : activeResult ? (
+        <LocalResultReport
+          attempt={activeResult.attempt}
+          paper={activeResult.paper}
+          onBack={() => { setActiveResult(null); setNotice('') }}
+        />
+      ) : (
+        <main className="portal-content">
+          {errorMessage && <p className="portal-alert portal-alert-error" role="alert">{errorMessage}</p>}
+          {storageError && (
+            <p className="portal-alert portal-alert-warning" role="alert">
+              {storageError} This is browser-only storage, not a cloud backup.
+            </p>
+          )}
+          {notice && <p className="portal-alert portal-alert-success" role="status">{notice}</p>}
+          <div className="portal-page-heading">
+            <div>
+              <span className="portal-overline">BROWSER-ONLY PRACTICE</span>
+              <h1>Your practice workspace.</h1>
+              <p>Choose any free paper. Your progress and results stay in this browser.</p>
+            </div>
+            <button className="portal-secondary-button" type="button" onClick={clearSavedAttempts} disabled={!attempts.length}>
+              Clear local history
+            </button>
+          </div>
+          <p className="local-privacy-note">
+            No account, server or payment service is connected. Scores and answer keys are stored and calculated on this device; they are for practice, not secure assessment.
+          </p>
+
+          <section className="portal-panel">
+            <div className="portal-panel-heading">
+              <div><span className="portal-overline">FREE PRACTICE</span><h2>Choose a paper</h2></div>
+              <span className="portal-count">{filteredPapers.length} papers</span>
+            </div>
+            <div className="admin-tabs local-category-tabs" role="group" aria-label="Filter papers by category">
+              <button
+                type="button"
+                className={`admin-tab${selectedCategory === 'All' ? ' admin-tab-active' : ''}`}
+                onClick={() => setSelectedCategory('All')}
+              >
+                All
+              </button>
+              {categories.map((category) => (
+                <button
+                  type="button"
+                  className={`admin-tab${selectedCategory === category.short ? ' admin-tab-active' : ''}`}
+                  key={category.short}
+                  onClick={() => setSelectedCategory(category.short)}
+                >
+                  {category.short}
+                </button>
+              ))}
+            </div>
+            <div className="portal-paper-grid">
+              {filteredPapers.map((paper) => {
+                const attempt = attemptsByPaper.get(paper.id)
+                return (
+                  <article className="portal-paper-card" key={paper.id}>
+                    <div className="portal-paper-tags"><span className="portal-tag tag-free">FREE PRACTICE</span></div>
+                    <span className="portal-paper-exam">{paper.examTitle}</span>
+                    <h3>{paper.title}</h3>
+                    <p>{paper.description}</p>
+                    <div className="portal-paper-facts">
+                      <span>{paper.questions.length} questions</span>
+                      <span>{Math.floor(paper.durationSeconds / 60)} min</span>
+                    </div>
+                    {attempt?.status === 'in_progress' && <p className="portal-purchase-note">Saved attempt · timer continues while you are away.</p>}
+                    <button className="portal-primary-button" type="button" onClick={() => { setSelectedPaper(paper); setErrorMessage('') }}>
+                      {attempt?.status === 'in_progress' ? 'Resume attempt' : attempt ? 'Retake paper' : 'Start paper'}
+                    </button>
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+
+          <section className="portal-panel">
+            <div className="portal-panel-heading">
+              <div><span className="portal-overline">PRO PRICE PREVIEWS</span><h2>Paid papers are locked offline</h2></div>
+              <span className="portal-count">No checkout</span>
+            </div>
+            <p className="portal-muted">Prices are shown for reference only. Without a trusted payment service, paid exams cannot be purchased or unlocked in this version.</p>
+            <div className="portal-paper-grid">
+              {paidFormats.map((format) => (
+                <article className="portal-paper-card" key={format.examSlug}>
+                  <div className="portal-paper-tags"><span className="portal-tag tag-premium">PRO · LOCKED</span></div>
+                  <span className="portal-paper-exam">{format.label}</span>
+                  <h3>{format.title}</h3>
+                  <p>Reference listing only. Weekly publishing and paid access are not connected.</p>
+                  <div className="portal-paper-facts"><span>{formatMoney(format.priceMinor)} one-time</span><span>one attempt</span></div>
+                  <button className="portal-secondary-button" type="button" onClick={() => setPurchasePrompt(format)}>
+                    View payment information
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section className="portal-panel">
+            <div className="portal-panel-heading">
+              <div><span className="portal-overline">THIS BROWSER</span><h2>Attempts and results</h2></div>
+              <span className="portal-count">{attempts.length} saved</span>
+            </div>
+            {attempts.length === 0 ? (
+              <div className="portal-empty"><strong>No practice attempts yet.</strong><span>Finished scores will appear here and remain on this device.</span></div>
+            ) : (
+              <div className="portal-table-wrap">
+                <table className="portal-table">
+                  <thead><tr><th>Paper</th><th>Status</th><th>Started</th><th>Score</th></tr></thead>
+                  <tbody>{[...attempts].sort((a, b) => b.startedAt - a.startedAt).map((attempt) => {
+                    const paper = freePaperById.get(attempt.paperId)
+                    return (
+                      <tr key={attempt.id}>
+                        <td>{paper?.title || 'Practice paper'}</td>
+                        <td><span className={`portal-status ${attempt.status === 'submitted' ? 'status-done' : 'status-active'}`}>{attempt.status.replace('_', ' ')}</span></td>
+                        <td>{formatDate(attempt.startedAt)}</td>
+                        <td>{attempt.status === 'submitted'
+                          ? <button className="portal-inline-button" type="button" onClick={() => setActiveResult({ attempt, paper })}>{attempt.result.percentage}% · View</button>
+                          : <button className="portal-inline-button" type="button" onClick={() => { setSelectedPaper(paper); setErrorMessage('') }}>Resume</button>}
+                        </td>
+                      </tr>
+                    )
+                  })}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {preflightPaper && !activeAttempt && !activeResult && (
+        <LocalPreflightDialog
+          paper={preflightPaper}
+          onStart={beginAttempt}
+          onCancel={() => { setSelectedPaper(null); onExamIntentHandled?.() }}
+        />
+      )}
+      {examIntent && examIntent.accessType === 'free' && !intentFreePaper && (
+        <p className="portal-alert portal-alert-error local-intent-error" role="alert">
+          No offline free paper is available for {examIntent.title}.
+        </p>
+      )}
+      {purchasePrompt && (
+        <LocalPaidLockDialog
+          format={purchasePrompt}
+          onClose={() => setPurchasePrompt(null)}
+        />
+      )}
+      {examIntent?.accessType === 'paid' && intentPaidFormat && (
+        <LocalPaidLockDialog format={intentPaidFormat} onClose={() => onExamIntentHandled?.()} />
+      )}
+    </div>
+  )
+}
+
+function LocalPreflightDialog({ paper, onStart, onCancel }) {
+  const [consent, setConsent] = useState(false)
+  const [useCamera, setUseCamera] = useState(false)
+  const [attentionMonitoring, setAttentionMonitoring] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function start() {
+    setBusy(true)
+    setError('')
+    try {
+      await onStart(paper, { useCamera, attentionMonitoring })
+    } catch (startError) {
+      setError(messageFrom(startError, 'Unable to start this paper.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="portal-modal-backdrop" role="presentation">
+      <section className="portal-modal" role="dialog" aria-modal="true" aria-labelledby="local-preflight-title">
+        <button className="portal-modal-close" type="button" aria-label="Close exam setup" onClick={onCancel} disabled={busy}>×</button>
+        <span className="portal-overline">OFFLINE PRACTICE</span>
+        <h2 id="local-preflight-title">Prepare your exam</h2>
+        <p className="portal-muted">{paper.title} · {paper.questions.length} questions · {Math.floor(paper.durationSeconds / 60)} minutes</p>
+        <ul className="portal-checklist">
+          <li>Answers and scores are calculated in this browser and are not secure or verified by a server.</li>
+          <li>Changing tabs or leaving fullscreen records a local warning. Five warnings submit the attempt in this running page; browser checks can be bypassed.</li>
+          <li>Camera preview is optional. If enabled, video remains in this page and is not recorded or uploaded.</li>
+          <li>Face-direction warnings are optional and estimate head orientation only; they do not track eye gaze or verify identity.</li>
+          <li>This offline version has no accounts, admin controls, verified payments or Pro-paper access.</li>
+        </ul>
+        <label className="portal-consent">
+          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+          <span>I understand this is browser-only practice and consent to the local focus warnings.</span>
+        </label>
+        <label className="portal-consent">
+          <input type="checkbox" checked={useCamera} onChange={(event) => { setUseCamera(event.target.checked); if (!event.target.checked) setAttentionMonitoring(false) }} />
+          <span>Enable optional camera preview (requires browser permission).</span>
+        </label>
+        <label className="portal-consent portal-attention-consent">
+          <input type="checkbox" checked={attentionMonitoring} onChange={(event) => setAttentionMonitoring(event.target.checked)} disabled={!useCamera} />
+          <span>Enable optional local face-direction warnings.</span>
+        </label>
+        {error && <p className="portal-alert portal-alert-error" role="alert">{error}</p>}
+        <div className="portal-modal-actions">
+          <button className="portal-quiet-button" type="button" onClick={onCancel} disabled={busy}>Not now</button>
+          <button className="portal-primary-button" type="button" onClick={start} disabled={!consent || busy}>
+            {busy ? 'Starting…' : 'Start free paper'}
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function LocalPaidLockDialog({ format, onClose }) {
+  return (
+    <div className="portal-modal-backdrop" role="presentation">
+      <section className="portal-modal" role="dialog" aria-modal="true" aria-labelledby="local-paid-title">
+        <button className="portal-modal-close" type="button" aria-label="Close paid paper information" onClick={onClose}>×</button>
+        <span className="portal-overline">PRO PAPER PREVIEW · LOCKED</span>
+        <h2 id="local-paid-title">Payment is unavailable offline</h2>
+        <p className="portal-muted">{format.title}</p>
+        <div className="purchase-prompt-price">{formatMoney(format.priceMinor)} <span>one-time · reference price</span></div>
+        <p className="portal-alert portal-alert-warning" role="status">
+          This standalone version has no payment verification. Do not send money; the Pro paper cannot be unlocked here.
+        </p>
+        <div className="portal-modal-actions">
+          <button className="portal-primary-button" type="button" onClick={onClose}>Continue with free practice</button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, storageError }) {
+  const [currentAttempt, setCurrentAttempt] = useState(attempt)
+  const attemptRef = useRef(attempt)
+  const [activeQuestion, setActiveQuestion] = useState(0)
+  const [secondsRemaining, setSecondsRemaining] = useState(null)
+  const [cameraStatus, setCameraStatus] = useState(stream ? 'Camera preview active' : 'Camera preview not enabled')
+  const [fullscreenStatus, setFullscreenStatus] = useState(() => (
+    document.fullscreenElement ? 'Fullscreen active' : attempt.fullscreenEntered ? 'Fullscreen exited' : 'Fullscreen not active'
+  ))
+  const [warningNotice, setWarningNotice] = useState('')
+  const [faceCheckStatus, setFaceCheckStatus] = useState('')
+  const videoRef = useRef(null)
+  const finishedRef = useRef(false)
+  const warningRef = useRef(false)
+  const fullscreenWarningRef = useRef(false)
+  const warningTimeoutRef = useRef(null)
+  const recordWarningRef = useRef(() => {})
+  const finishRef = useRef(() => {})
+
+  const updateAttempt = useCallback((patch) => {
+    const updated = { ...attemptRef.current, ...patch }
+    attemptRef.current = updated
+    setCurrentAttempt(updated)
+    onSave(updated)
+    return updated
+  }, [onSave])
+
+  const finish = useCallback((reason, suppliedAttempt = attemptRef.current) => {
+    if (finishedRef.current) return
+    finishedRef.current = true
+    onFinish(suppliedAttempt, paper, reason)
+  }, [onFinish, paper])
+
+  const recordWarning = useCallback((type) => {
+    if (warningRef.current || finishedRef.current) return
+    warningRef.current = true
+    const warning = makeWarning(type)
+    const warnings = [...attemptRef.current.warnings, warning]
+    const warningCount = warnings.length
+    const updated = updateAttempt({ warnings, warningCount })
+    setWarningNotice(warningCount >= warningLimit
+      ? `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. This practice attempt is being submitted.`
+      : `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. This warning is saved in this browser.`)
+    window.clearTimeout(warningTimeoutRef.current)
+    warningTimeoutRef.current = window.setTimeout(() => setWarningNotice(''), 7000)
+    warningRef.current = false
+    if (warningCount >= warningLimit) finish('violation', updated)
+  }, [finish, updateAttempt])
+
+  useEffect(() => {
+    recordWarningRef.current = recordWarning
+    finishRef.current = finish
+  }, [recordWarning, finish])
+
+  useEffect(() => {
+    if (videoRef.current && stream) videoRef.current.srcObject = stream
+  }, [stream])
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') recordWarningRef.current('tab_hidden')
+    }
+    const onFullscreenChange = () => {
+      if (document.fullscreenElement) {
+        fullscreenWarningRef.current = false
+        setFullscreenStatus('Fullscreen active')
+      } else {
+        setFullscreenStatus('Fullscreen exited')
+        if (attemptRef.current.fullscreenEntered && !fullscreenWarningRef.current) {
+          fullscreenWarningRef.current = true
+          recordWarningRef.current('fullscreen_exit')
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      document.removeEventListener('fullscreenchange', onFullscreenChange)
+      window.clearTimeout(warningTimeoutRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const updateCountdown = () => {
+      const remaining = Math.max(0, Math.floor((attemptRef.current.expiresAt - Date.now()) / 1000))
+      setSecondsRemaining(remaining)
+      if (remaining === 0) finishRef.current('timeout')
+    }
+    updateCountdown()
+    const timer = window.setInterval(updateCountdown, 500)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const track = stream?.getVideoTracks()[0]
+    if (!track) return undefined
+    const onEnded = () => {
+      setCameraStatus('Camera unavailable')
+      recordWarningRef.current('camera_stopped')
+    }
+    track.addEventListener('ended', onEnded)
+    return () => track.removeEventListener('ended', onEnded)
+  }, [stream])
+
+  useEffect(() => {
+    if (!currentAttempt.attentionMonitoring || !stream) return undefined
+    let cancelled = false
+    let frameId = 0
+    let landmarker
+    let lastDetectionAt = 0
+    let calibration = []
+    let baseline = null
+    let turnedAt = null
+    let awayWarned = false
+    let missingAt = null
+    let missingWarned = false
+
+    async function startFaceCheck() {
+      try {
+        setFaceCheckStatus('Loading local face-direction check…')
+        const { FilesetResolver, FaceLandmarker } = await import('@mediapipe/tasks-vision')
+        const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm')
+        landmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: '/models/face_landmarker.task', delegate: 'CPU' },
+          runningMode: 'VIDEO',
+          numFaces: 1,
+        })
+        if (cancelled) { landmarker.close(); return }
+
+        const video = videoRef.current
+        if (!video) throw new Error('Camera preview is not available.')
+        setFaceCheckStatus('Calibrating — look toward the screen')
+
+        function detect() {
+          if (cancelled) return
+          const now = performance.now()
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && now - lastDetectionAt >= 400) {
+            lastDetectionAt = now
+            try {
+              const face = landmarker.detectForVideo(video, now).faceLandmarks?.[0]
+              if (!face) {
+                if (missingAt === null) missingAt = now
+                if (!missingWarned && now - missingAt >= 3000) {
+                  missingWarned = true
+                  setFaceCheckStatus('Face not visible — local warning recorded')
+                  recordWarningRef.current('face_not_visible')
+                }
+              } else {
+                missingAt = null
+                missingWarned = false
+                const pose = getFacePose(face)
+                if (pose && !baseline) {
+                  calibration.push(pose)
+                  if (calibration.length >= 8) {
+                    baseline = {
+                      yaw: calibration.reduce((sum, item) => sum + item.yaw, 0) / calibration.length,
+                      pitch: calibration.reduce((sum, item) => sum + item.pitch, 0) / calibration.length,
+                    }
+                    setFaceCheckStatus('Face-direction check active')
+                  }
+                } else if (pose && baseline && isFaceTurned(pose, baseline)) {
+                  if (turnedAt === null) turnedAt = now
+                  if (!awayWarned && now - turnedAt >= 2000) {
+                    awayWarned = true
+                    setFaceCheckStatus('Head turned away — local warning recorded')
+                    recordWarningRef.current('looking_away')
+                  }
+                } else {
+                  turnedAt = null
+                  awayWarned = false
+                  if (baseline) setFaceCheckStatus('Face-direction check active')
+                }
+              }
+            } catch (error) {
+              setFaceCheckStatus('Face-direction check unavailable')
+              onError(messageFrom(error, 'Local face-direction analysis stopped. Focus warnings remain active.'))
+              return
+            }
+          }
+          frameId = requestAnimationFrame(detect)
+        }
+        frameId = requestAnimationFrame(detect)
+      } catch (error) {
+        if (!cancelled) {
+          setFaceCheckStatus('Face-direction check unavailable')
+          onError(messageFrom(error, 'Optional face-direction analysis could not start. Focus warnings remain active.'))
+        }
+      }
+    }
+
+    void startFaceCheck()
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frameId)
+      landmarker?.close()
+    }
+  }, [currentAttempt.attentionMonitoring, stream, onError])
+
+  const question = paper.questions[activeQuestion]
+  const answeredCount = Object.values(currentAttempt.answers).filter((value) => Number.isInteger(value)).length
+  const timeLabel = secondsRemaining === null
+    ? '--:--'
+    : `${String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:${String(secondsRemaining % 60).padStart(2, '0')}`
+
+  function selectAnswer(optionIndex) {
+    updateAttempt({ answers: { ...attemptRef.current.answers, [question.id]: optionIndex } })
+  }
+
+  function toggleReview() {
+    const reviewed = attemptRef.current.reviewed.includes(question.id)
+      ? attemptRef.current.reviewed.filter((id) => id !== question.id)
+      : [...attemptRef.current.reviewed, question.id]
+    updateAttempt({ reviewed })
+  }
+
+  return (
+    <main className="portal-content exam-content">
+      <div className="exam-header">
+        <div>
+          <span className="portal-overline">{paper.examTitle} · OFFLINE PRACTICE</span>
+          <h1>{paper.title}</h1>
+          <p>{answeredCount} of {paper.questions.length} answered · {currentAttempt.reviewed.length} marked for review · saved locally</p>
+        </div>
+        <div className={`exam-timer${secondsRemaining < 300 ? ' timer-warning' : ''}`} aria-live="polite">
+          <span>TIME REMAINING</span><strong>{timeLabel}</strong>
+        </div>
+      </div>
+      <div className="exam-monitor-strip">
+        {stream && <video ref={videoRef} autoPlay muted playsInline aria-label="Local camera preview" />}
+        <div><strong>{cameraStatus}</strong><span>Camera is not recorded or uploaded.</span></div>
+        <div><strong>{fullscreenStatus}</strong><span>{currentAttempt.warningCount}/{warningLimit} local warnings</span></div>
+        {faceCheckStatus && <div><strong>{faceCheckStatus}</strong><span>On-device head-orientation estimate only.</span></div>}
+      </div>
+      <p className="portal-alert portal-alert-warning local-exam-disclaimer">
+        Local timer and scores are for practice only; they cannot be enforced or verified by a server.
+      </p>
+      {storageError && <p className="portal-alert portal-alert-error" role="alert">{storageError}</p>}
+      {warningNotice && <p className="portal-alert portal-alert-warning" role="alert">{warningNotice}</p>}
+
+      <div className="exam-layout">
+        <section className="exam-question-panel">
+          <div className="exam-question-meta">
+            <span>QUESTION {activeQuestion + 1} OF {paper.questions.length}</span>
+            <span>{question.marks} mark{question.marks === 1 ? '' : 's'} · −{question.negativeMarks} for incorrect</span>
+          </div>
+          <h2>{question.prompt}</h2>
+          <div className="exam-options">
+            {question.options.map((option, index) => (
+              <label className={`exam-option${currentAttempt.answers[question.id] === index ? ' exam-option-selected' : ''}`} key={option.label}>
+                <input
+                  type="radio"
+                  name={`question-${question.id}`}
+                  checked={currentAttempt.answers[question.id] === index}
+                  onChange={() => selectAnswer(index)}
+                />
+                <span className="exam-option-label">{option.label}</span>
+                <span>{option.text}</span>
+              </label>
+            ))}
+          </div>
+          <div className="exam-question-actions">
+            <button className="portal-secondary-button" type="button" onClick={toggleReview}>
+              {currentAttempt.reviewed.includes(question.id) ? 'Remove review mark' : 'Mark for review'}
+            </button>
+            <span className="exam-save-state">Saved on this device</span>
+          </div>
+          <div className="exam-navigation">
+            <button className="portal-secondary-button" type="button" onClick={() => setActiveQuestion((index) => Math.max(0, index - 1))} disabled={activeQuestion === 0}>Previous</button>
+            <button className="portal-primary-button" type="button" onClick={() => setActiveQuestion((index) => Math.min(paper.questions.length - 1, index + 1))} disabled={activeQuestion === paper.questions.length - 1}>Next question</button>
+          </div>
+        </section>
+
+        <aside className="exam-palette-panel">
+          <div className="exam-palette-heading"><strong>Question palette</strong><span>{answeredCount}/{paper.questions.length}</span></div>
+          <div className="exam-palette">
+            {paper.questions.map((item, index) => {
+              const answered = Number.isInteger(currentAttempt.answers[item.id])
+              const reviewed = currentAttempt.reviewed.includes(item.id)
+              const classes = ['palette-number']
+              if (index === activeQuestion) classes.push('palette-current')
+              if (answered) classes.push('palette-answered')
+              if (reviewed) classes.push('palette-review')
+              return <button className={classes.join(' ')} type="button" key={item.id} onClick={() => setActiveQuestion(index)} aria-label={`Go to question ${index + 1}`}>{index + 1}</button>
+            })}
+          </div>
+          <div className="palette-legend">
+            <span><i className="legend-answered" /> Answered</span>
+            <span><i className="legend-review" /> Marked for review</span>
+            <span><i className="legend-empty" /> Not answered</span>
+          </div>
+          <div className="exam-warning-history">
+            <strong>Local warning history</strong>
+            {currentAttempt.warnings.length === 0
+              ? <span>No warnings recorded.</span>
+              : currentAttempt.warnings.slice(-5).map((warning) => (
+                  <span key={warning.id}>{warning.type.replaceAll('_', ' ')} · {formatDate(warning.createdAt)}</span>
+                ))}
+          </div>
+          <button className="portal-submit-button" type="button" onClick={() => {
+            if (window.confirm('Submit this practice paper and calculate your score in this browser?')) finish('manual')
+          }}>
+            Submit practice
+          </button>
+          <p className="exam-submit-note">The local timer will submit when it reaches zero.</p>
+        </aside>
+      </div>
+    </main>
+  )
+}
+
+function LocalResultReport({ attempt, paper, onBack }) {
+  const result = attempt.result
+  const feedback = resultFeedback(result.percentage)
+  const questionResults = new Map(result.questionResults.map((item) => [item.questionId, item]))
+
+  return (
+    <main className="portal-content">
+      <div className="portal-page-heading">
+        <div>
+          <span className="portal-overline">LOCAL PRACTICE RESULT</span>
+          <h1>Your exam report</h1>
+          <p>Submitted {formatDate(attempt.submittedAt)} · {attempt.submissionReason}</p>
+        </div>
+        <button className="portal-secondary-button" type="button" onClick={onBack}>Back to workspace</button>
+      </div>
+      <p className="portal-alert portal-alert-warning">
+        This result was calculated in your browser and is not an official or tamper-resistant score.
+      </p>
+      <div className="result-celebration" role="status">
+        <span className="result-celebration-emoji" role="img" aria-label={feedback.title}>{feedback.emoji}</span>
+        <div><strong>{feedback.title}</strong><span>{feedback.message}</span></div>
+      </div>
+      <div className="result-metrics">
+        <article><span>SCORE</span><strong>{result.score} / {result.maximumScore}</strong></article>
+        <article><span>PERCENTAGE</span><strong>{result.percentage}%</strong></article>
+        <article><span>ACCURACY</span><strong>{result.accuracy}%</strong></article>
+        <article><span>CORRECT / INCORRECT / UNANSWERED</span><strong>{result.correctCount} / {result.incorrectCount} / {result.unansweredCount}</strong></article>
+      </div>
+      <section className="portal-panel">
+        <div className="portal-panel-heading">
+          <div><span className="portal-overline">QUESTION-BY-QUESTION</span><h2>Review your answers</h2></div>
+          <span className="portal-count">{paper.questions.length} questions</span>
+        </div>
+        <div className="result-question-list">
+          {paper.questions.map((question, index) => {
+            const detail = questionResults.get(question.id)
+            const selected = Number.isInteger(detail?.selectedIndex) ? question.options[detail.selectedIndex] : null
+            const correct = question.options[question.answerIndex]
+            return (
+              <article className="result-question" key={question.id}>
+                <div className="result-question-top">
+                  <strong>Question {index + 1}</strong>
+                  <span className={detail?.correct ? 'result-correct' : selected ? 'result-incorrect' : 'result-unanswered'}>
+                    {detail?.correct ? 'Correct' : selected ? 'Incorrect' : 'Unanswered'} · {detail?.earnedMarks ?? 0} marks
+                  </span>
+                </div>
+                <p>{question.prompt}</p>
+                <div className="result-answer-row"><span>Your answer</span><b>{selected ? `${selected.label}. ${selected.text}` : 'No answer submitted'}</b></div>
+                <div className="result-answer-row"><span>Correct answer</span><b>{correct.label}. {correct.text}</b></div>
+                {question.explanation && <p className="result-explanation">{question.explanation}</p>}
+              </article>
+            )
+          })}
+        </div>
+      </section>
+      <section className="portal-panel">
+        <div className="portal-panel-heading">
+          <div><span className="portal-overline">MONITORING</span><h2>Local warning history</h2></div>
+          <span className="portal-count">{attempt.warnings.length} events</span>
+        </div>
+        {attempt.warnings.length === 0
+          ? <p className="portal-muted">No focus or camera warnings were recorded for this attempt.</p>
+          : <div className="warning-list">{attempt.warnings.map((warning) => (
+              <span key={warning.id}>{warning.type.replaceAll('_', ' ')} · {formatDate(warning.createdAt)}</span>
+            ))}</div>}
+      </section>
+    </main>
+  )
+}
