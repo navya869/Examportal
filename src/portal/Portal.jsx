@@ -207,8 +207,9 @@ export default function Portal({ onClose, examIntent, onExamIntentHandled }) {
         <main className="portal-setup">
           <span className="portal-overline">DATABASE CONNECTION REQUIRED</span>
           <h1>Connect your Supabase project to continue.</h1>
-          <p>Copy <code>.env.example</code> to <code>.env.local</code>, set the project URL and public anon key, then apply the migrations in <code>supabase/migrations</code>.</p>
-          <p>Live authentication, exams and results stay disabled until a real Supabase project is configured.</p>
+          <p>Set <code>VITE_SUPABASE_URL</code> to your project root URL (ending in <code>.supabase.co</code>, without <code>/rest/v1</code>) and <code>VITE_SUPABASE_ANON_KEY</code> to its public anon or publishable key.</p>
+          <p>For local development, put these in <code>.env.local</code> and restart Vite. For Vercel, add both under Project Settings → Environment Variables for the Production and Preview environments, then redeploy.</p>
+          <p>Live authentication, exams and results stay disabled until these build-time variables are available.</p>
         </main>
       </div>
     )
