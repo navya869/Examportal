@@ -295,7 +295,7 @@ function Categories() {
   )
 }
 
-function ExamCatalog() {
+function ExamCatalog({ onOpenExam }) {
   const [activeFilter, setActiveFilter] = useState('All practice')
   const filters = ['All practice', 'JEE', 'Quant', 'Reasoning', 'Aptitude', 'Competitive']
   const visibleFormats = activeFilter === 'All practice'
@@ -341,7 +341,15 @@ function ExamCatalog() {
               <p>{exam.description}</p>
               <div className="exam-card-footer">
                 <span><Icon name="clock" size={15} /> Self-paced format</span>
-                <span className="exam-arrow" aria-hidden="true"><Icon name="arrow" size={17} /></span>
+                <button
+                  className="exam-arrow"
+                  type="button"
+                  aria-label={exam.accessType === 'free' ? `Start free paper: ${exam.title}` : `View price and payment: ${exam.title}`}
+                  onClick={() => onOpenExam(exam)}
+                >
+                  <span>{exam.accessType === 'free' ? 'Start free paper' : 'View price'}</span>
+                  <Icon name="arrow" size={17} />
+                </button>
               </div>
             </article>
           ))}
@@ -501,8 +509,22 @@ function Footer() {
 
 function App() {
   const [portalOpen, setPortalOpen] = useState(false)
+  const [examIntent, setExamIntent] = useState(null)
 
-  if (portalOpen) return <Portal onClose={() => setPortalOpen(false)} />
+  if (portalOpen) {
+    return (
+      <Portal
+        examIntent={examIntent}
+        onExamIntentHandled={() => setExamIntent(null)}
+        onClose={() => { setPortalOpen(false); setExamIntent(null) }}
+      />
+    )
+  }
+
+  function openExam(exam) {
+    setExamIntent({ slug: exam.examSlug, accessType: exam.accessType, title: exam.title })
+    setPortalOpen(true)
+  }
 
   return (
     <div className="marketing-site">
@@ -510,7 +532,7 @@ function App() {
       <main>
         <Hero />
         <Categories />
-        <ExamCatalog />
+        <ExamCatalog onOpenExam={openExam} />
         <AccessSection />
         <DashboardPreview />
         <AboutSection />

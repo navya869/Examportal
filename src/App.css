@@ -922,19 +922,34 @@
 }
 
 .exam-arrow {
-  display: grid;
-  width: 25px;
-  height: 25px;
-  place-items: center;
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
   border: 1px solid #eeeaf5;
-  border-radius: 50%;
+  border-radius: 18px;
   color: #795dd0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 8px;
+  font-weight: 700;
   transition: color .2s ease, background .2s ease, transform .2s ease;
+}
+
+.exam-arrow svg {
+  flex: 0 0 auto;
+  transition: transform .2s ease;
 }
 
 .exam-card:hover .exam-arrow {
   color: #fff;
   background: #7654d9;
+  border-color: #7654d9;
+}
+
+.exam-card:hover .exam-arrow svg {
   transform: translateX(2px);
 }
 

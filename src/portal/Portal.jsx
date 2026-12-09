@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase.js'
+import { resolveExamIntent } from './examIntent.js'
 import { getFacePose, isFaceTurned } from './facePose.js'
+import { resultFeedback } from './resultFeedback.js'
 import { nextPaidPaperRollover } from './weeklySchedule.js'
 import './portal.css'
 
@@ -139,7 +141,7 @@ function AuthPanel() {
   )
 }
 
-export default function Portal({ onClose }) {
+export default function Portal({ onClose, examIntent, onExamIntentHandled }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -251,12 +253,17 @@ export default function Portal({ onClose }) {
       <ExamPortalHeader profile={profile} onClose={onClose} closeAllowed={!attemptActive} />
       {profile.role === 'admin'
         ? <AdminDashboard />
-        : <StudentDashboard user={session.user} onAttemptStatus={setAttemptActive} />}
+        : <StudentDashboard
+            user={session.user}
+            examIntent={examIntent}
+            onExamIntentHandled={onExamIntentHandled}
+            onAttemptStatus={setAttemptActive}
+          />}
     </div>
   )
 }
 
-function StudentDashboard({ user, onAttemptStatus }) {
+function StudentDashboard({ user, examIntent, onExamIntentHandled, onAttemptStatus }) {
   const [papers, setPapers] = useState([])
   const [purchases, setPurchases] = useState([])
   const [attempts, setAttempts] = useState([])
@@ -272,7 +279,7 @@ function StudentDashboard({ user, onAttemptStatus }) {
     try {
       const [paperResponse, purchaseResponse, attemptResponse] = await Promise.all([
         supabase.from('papers')
-          .select('id,exam_id,title,week_start,starts_at,ends_at,duration_seconds,question_count,price_minor,currency,is_published,exams!inner(id,title,description,access_type,is_published,duration_seconds,max_violations)')
+          .select('id,exam_id,title,week_start,starts_at,ends_at,duration_seconds,question_count,price_minor,currency,is_published,exams!inner(id,slug,title,description,access_type,is_published,duration_seconds,max_violations)')
           .eq('is_published', true)
           .order('starts_at', { ascending: true }),
         supabase.from('payments')
@@ -415,6 +422,7 @@ function StudentDashboard({ user, onAttemptStatus }) {
 
       const { data, error } = await supabase.rpc('start_exam', { p_paper_id: paper.id })
       if (error) throw error
+      onExamIntentHandled?.()
       if (data.expired) {
         stream.getTracks().forEach((track) => track.stop())
         setSelectedPaper(null)
@@ -479,6 +487,11 @@ function StudentDashboard({ user, onAttemptStatus }) {
   const activeByPaper = new Map(
     attempts.filter((attempt) => attempt.status === 'in_progress').map((attempt) => [attempt.paper_id, attempt]),
   )
+  const intentResolution = resolveExamIntent({ intent: examIntent, papers, purchases, attempts })
+  const intentPaper = intentResolution.paper
+  const intentAlreadyUsed = intentResolution.state === 'used'
+  const intentSelectedPaper = intentResolution.state === 'start' ? intentPaper : null
+  const intentPurchasePrompt = intentResolution.state === 'payment' ? intentPaper : null
 
   return (
     <main className="portal-content">
@@ -499,6 +512,11 @@ function StudentDashboard({ user, onAttemptStatus }) {
       ) : (
         <>
           {errorMessage && <p className="portal-alert portal-alert-error" role="alert">{errorMessage}</p>}
+          {examIntent && !loading && intentResolution.state === 'missing' && (
+            <p className="portal-alert portal-alert-error" role="alert">
+              There is no published {examIntent.accessType} paper for {examIntent.title} yet.
+            </p>
+          )}
           <div className="portal-page-heading">
             <div>
               <span className="portal-overline">STUDENT WORKSPACE</span>
@@ -507,7 +525,11 @@ function StudentDashboard({ user, onAttemptStatus }) {
             </div>
             <button className="portal-secondary-button" type="button" onClick={() => { setLoading(true); refresh() }} disabled={loading}>Refresh data</button>
           </div>
-          {notice && <p className="portal-alert portal-alert-success" role="status">{notice}</p>}
+          {(notice || intentAlreadyUsed) && (
+            <p className="portal-alert portal-alert-success" role="status">
+              {notice || 'This paid paper allows one attempt and has already been used.'}
+            </p>
+          )}
           <section className="portal-panel">
             <div className="portal-panel-heading">
               <div><span className="portal-overline">PUBLISHED EXAMS</span><h2>Choose your next paper</h2></div>
@@ -562,12 +584,12 @@ function StudentDashboard({ user, onAttemptStatus }) {
                             title={!paymentsEnabled ? 'Payment checkout is not configured yet' : undefined}
                           >
                             {!paymentsEnabled
-                              ? `Coming soon · ${formatMoney(paper.price_minor, paper.currency)}`
+                              ? `Pay ${formatMoney(paper.price_minor, paper.currency)} to start`
                               : purchase?.status === 'pending'
                                 ? 'Continue secure payment'
-                                : `Purchase · ${formatMoney(paper.price_minor, paper.currency)}`}
+                                : `Pay ${formatMoney(paper.price_minor, paper.currency)} to start`}
                           </button>
-                          {!paymentsEnabled && <p className="portal-purchase-note">Payment setup is pending. This Pro paper is visible but cannot be purchased yet.</p>}
+                          {!paymentsEnabled && <p className="portal-purchase-note">Checkout is not enabled. The price is shown for reference; no payment can be taken yet.</p>}
                         </>
                       ) : null}
                     </article>
@@ -637,16 +659,55 @@ function StudentDashboard({ user, onAttemptStatus }) {
           </section>
         </>
       )}
-      {selectedPaper && (
+      {(selectedPaper || intentSelectedPaper) && (
         <PreflightDialog
-          paper={selectedPaper}
-          exam={Array.isArray(selectedPaper.exams) ? selectedPaper.exams[0] : selectedPaper.exams}
+          paper={selectedPaper || intentSelectedPaper}
+          exam={Array.isArray((selectedPaper || intentSelectedPaper).exams)
+            ? (selectedPaper || intentSelectedPaper).exams[0]
+            : (selectedPaper || intentSelectedPaper).exams}
           errorMessage={errorMessage}
           onStart={beginAttempt}
-          onCancel={() => { setSelectedPaper(null); setErrorMessage('') }}
+          onCancel={() => { setSelectedPaper(null); onExamIntentHandled?.(); setErrorMessage('') }}
+        />
+      )}
+      {intentPurchasePrompt && (
+        <PurchasePromptDialog
+          paper={intentPurchasePrompt}
+          onPay={() => {
+            onExamIntentHandled?.()
+            void openPurchase(intentPurchasePrompt)
+          }}
+          onCancel={() => onExamIntentHandled?.()}
         />
       )}
     </main>
+  )
+}
+
+function PurchasePromptDialog({ paper, onPay, onCancel }) {
+  const exam = Array.isArray(paper.exams) ? paper.exams[0] : paper.exams
+  return (
+    <div className="portal-modal-backdrop" role="presentation">
+      <section className="portal-modal purchase-prompt" role="dialog" aria-modal="true" aria-labelledby="purchase-prompt-title">
+        <button className="portal-modal-close" type="button" aria-label="Close payment information" onClick={onCancel}>×</button>
+        <span className="portal-overline">PRO WEEKLY PAPER</span>
+        <h2 id="purchase-prompt-title">Pay once to start this exam</h2>
+        <p className="portal-muted">{paper.title} · {exam.title}</p>
+        <div className="purchase-prompt-price">{formatMoney(paper.price_minor, paper.currency)} <span>one-time payment</span></div>
+        <p className="portal-muted">A verified purchase unlocks one attempt for this paper. Payment is confirmed by the server before access is granted.</p>
+        {!paymentsEnabled && (
+          <p className="portal-alert portal-alert-warning" role="status">
+            Secure checkout is not enabled yet. You cannot pay or start this paid paper right now; no payment will be taken.
+          </p>
+        )}
+        <div className="portal-modal-actions">
+          <button className="portal-quiet-button" type="button" onClick={onCancel}>Not now</button>
+          <button className="portal-primary-button" type="button" onClick={onPay} disabled={!paymentsEnabled}>
+            {paymentsEnabled ? 'Continue to secure payment' : 'Payment unavailable'}
+          </button>
+        </div>
+      </section>
+    </div>
   )
 }
 
@@ -714,6 +775,7 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
   const [saving, setSaving] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const [warningNotice, setWarningNotice] = useState('')
   const [cameraStatus, setCameraStatus] = useState('Camera preview active')
   const [fullscreenStatus, setFullscreenStatus] = useState(() => (
     document.fullscreenElement
@@ -729,6 +791,7 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
   const warningRef = useRef(false)
   const latestSubmitRef = useRef(null)
   const latestWarningRef = useRef(null)
+  const warningNoticeTimeoutRef = useRef(null)
 
   const loadAttempt = useCallback(async () => {
     try {
@@ -825,6 +888,12 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
         event_type: eventType,
         created_at: new Date().toISOString(),
       }])
+      const eventLabel = eventType.replaceAll('_', ' ')
+      setWarningNotice(data.submitted
+        ? `The exam was automatically submitted after repeated violations. Latest warning: ${eventLabel}.`
+        : `Warning ${data.count ?? warningCount}/${attempt.exam.max_violations}: ${eventLabel}. This event has been recorded.`)
+      window.clearTimeout(warningNoticeTimeoutRef.current)
+      warningNoticeTimeoutRef.current = window.setTimeout(() => setWarningNotice(''), 7000)
       if (data.submitted) {
         finishedRef.current = true
         submittingRef.current = true
@@ -842,6 +911,7 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
     }
   }
   useEffect(() => { latestWarningRef.current = recordWarning })
+  useEffect(() => () => window.clearTimeout(warningNoticeTimeoutRef.current), [])
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -1071,6 +1141,7 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
         <button className="portal-secondary-button" type="button" onClick={() => { setLoading(true); loadAttempt() }} disabled={saving}>Sync status</button>
       </div>
       {errorMessage && <p className="portal-alert portal-alert-error" role="alert">{errorMessage}</p>}
+      {warningNotice && <p className="portal-alert portal-alert-warning" role="alert">{warningNotice}</p>}
       <div className="exam-layout">
         <section className="exam-question-panel">
           <div className="exam-question-meta">
@@ -1152,11 +1223,16 @@ function ActiveExam({ attempt, stream, onFinished, onAttemptStatus }) {
 
 function ResultReport({ report, onBack }) {
   const result = report.result
+  const feedback = resultFeedback(result.percentage)
   return (
     <main className="portal-content">
       <div className="portal-page-heading">
         <div><span className="portal-overline">SERVER-CALCULATED RESULT</span><h1>{report.attempt?.paper_id ? 'Your exam report' : 'Exam report'}</h1><p>Submitted {formatDate(report.attempt?.submitted_at)} · {report.attempt?.submission_reason || 'manual'}</p></div>
         <button className="portal-secondary-button" type="button" onClick={onBack}>Back to workspace</button>
+      </div>
+      <div className="result-celebration" role="status">
+        <span className="result-celebration-emoji" role="img" aria-label={feedback.title}>{feedback.emoji}</span>
+        <div><strong>{feedback.title}</strong><span>{feedback.message}</span></div>
       </div>
       <div className="result-metrics">
         <article><span>SCORE</span><strong>{result.score} / {result.maximum_score}</strong></article>
