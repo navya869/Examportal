@@ -2599,6 +2599,162 @@
   animation: portal-logo-wiggle .55s ease;
 }
 
+/* Keep the student portal aligned with the homepage's blue-and-white palette. */
+#root .portal-shell,
+#root .portal-shell.local-portal {
+  color-scheme: light !important;
+  color: #1f2f46 !important;
+  background: #f6f8fc !important;
+}
+
+#root .portal-shell .portal-header {
+  border-color: #dde5f0 !important;
+  background: rgba(255, 255, 255, .96) !important;
+}
+
+#root .portal-shell .portal-brand,
+#root .portal-shell .portal-page-heading h1,
+#root .portal-shell .exam-header h1,
+#root .portal-shell .portal-panel-heading h2,
+#root .portal-shell .portal-profile-summary h2,
+#root .portal-shell .portal-stat-card strong,
+#root .portal-shell .exam-question-panel h2,
+#root .portal-shell .portal-paper-card h3,
+#root .portal-shell .portal-feature-heading h2,
+#root .portal-shell .portal-comparison-scores strong {
+  color: #1f2f46 !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+#root .portal-shell .portal-brand > span:last-child > span,
+#root .portal-shell .portal-overline,
+#root .portal-shell .portal-inline-button {
+  color: #3157b7 !important;
+  -webkit-text-fill-color: #3157b7 !important;
+}
+
+#root .portal-shell .portal-view-tabs,
+#root .portal-shell .portal-range-tabs,
+#root .portal-shell .admin-tabs {
+  border-color: #dde5f0 !important;
+  background: #edf1f5 !important;
+}
+
+#root .portal-shell .portal-panel,
+#root .portal-shell .portal-stat-card,
+#root .portal-shell .portal-paper-card,
+#root .portal-shell .portal-feature-card,
+#root .portal-shell .portal-comparison-scores div,
+#root .portal-shell .exam-question-panel,
+#root .portal-shell .exam-palette-panel,
+#root .portal-shell .exam-monitor-strip,
+#root .portal-shell .exam-timer,
+#root .portal-shell .result-metrics article,
+#root .portal-shell .result-question,
+#root .portal-shell .portal-table-wrap,
+#root .portal-shell .portal-auth-card,
+#root .portal-shell .portal-modal,
+#root .portal-shell .portal-recommendations article,
+#root .portal-shell .portal-history-shortcuts > div,
+#root .portal-shell .portal-certificate-list article,
+#root .portal-shell .portal-notifications article,
+#root .portal-shell .portal-local-ranking article,
+#root .portal-shell .portal-continue-row,
+#root .portal-shell .portal-achievements article {
+  border-color: #dde5f0 !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  box-shadow: 0 8px 24px rgba(43, 69, 112, .06) !important;
+}
+
+#root .portal-shell .portal-page-heading p,
+#root .portal-shell .exam-header p,
+#root .portal-shell .portal-muted,
+#root .portal-shell .portal-role,
+#root .portal-shell .portal-profile-summary p,
+#root .portal-shell .portal-stat-card span,
+#root .portal-shell .portal-paper-exam,
+#root .portal-shell .portal-paper-facts,
+#root .portal-shell .portal-feature-card p,
+#root .portal-shell .portal-comparison-scores span {
+  color: #66778a !important;
+}
+
+#root .portal-shell .portal-view-tab,
+#root .portal-shell .portal-range-tabs button,
+#root .portal-shell .admin-tab,
+#root .portal-shell .portal-secondary-button,
+#root .portal-shell .portal-quiet-button,
+#root .portal-shell .portal-submit-button,
+#root .portal-shell .palette-number {
+  border-color: #dce4ef !important;
+  color: #3157b7 !important;
+  background: #fff !important;
+  -webkit-text-fill-color: #3157b7 !important;
+}
+
+#root .portal-shell .portal-primary-button,
+#root .portal-shell .portal-view-tab-active,
+#root .portal-shell .portal-range-tabs .portal-range-active,
+#root .portal-shell .admin-tab-active,
+#root .portal-shell .portal-profile-avatar,
+#root .portal-shell .achievement-earned > span,
+#root .portal-shell .portal-submit-button {
+  border-color: #3157b7 !important;
+  color: #fff !important;
+  background: #3157b7 !important;
+  -webkit-text-fill-color: #fff !important;
+}
+
+#root .portal-shell .portal-profile-form input,
+#root .portal-shell .portal-plan-form input,
+#root .portal-shell .portal-plan-form select,
+#root .portal-shell .portal-form input,
+#root .portal-shell .portal-admin-form input,
+#root .portal-shell .portal-admin-form select,
+#root .portal-shell .portal-admin-form textarea,
+#root .portal-shell .admin-search input,
+#root .portal-shell .portal-paper-search,
+#root .portal-shell .portal-paper-search input {
+  border-color: #dce4ef !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+#root .portal-shell .portal-tag.tag-free,
+#root .portal-shell .portal-tag.tag-premium {
+  color: #3157b7 !important;
+  background: #e9eefb !important;
+}
+
+#root .portal-shell .portal-progress-track {
+  background: #e9eefb !important;
+}
+
+#root .portal-shell .portal-progress-track i,
+#root .portal-shell .portal-chart-column > span {
+  background: #3157b7 !important;
+}
+
+#root .portal-shell .exam-option,
+#root .portal-shell .exam-option-label {
+  border-color: #dce4ef !important;
+  color: #66778a !important;
+  background: #fff !important;
+}
+
+#root .portal-shell .exam-option:hover,
+#root .portal-shell .exam-option-selected {
+  border-color: #9eb0df !important;
+  background: #f2f5fc !important;
+}
+
+#root .portal-shell .exam-option-selected .exam-option-label {
+  border-color: #9eb0df !important;
+  color: #3157b7 !important;
+}
+
 /* Unified modern light-blue portal theme */
 .portal-shell,
 .portal-shell.local-portal {

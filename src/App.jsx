@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { navigationItems } from './data/catalog.js'
 import { getExamSuggestions, searchExams } from './data/examSearch.js'
@@ -174,7 +174,6 @@ const studySlides = [
 function SmallStudySlides() {
   const [activeSlide, setActiveSlide] = useState(0)
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const trackRef = useRef(null)
 
   useEffect(() => {
     if (reducedMotion) return undefined
@@ -193,12 +192,6 @@ function SmallStudySlides() {
     return () => preference.removeEventListener('change', updatePreference)
   }, [])
 
-  useEffect(() => {
-    if (!trackRef.current) return
-    const activeCard = trackRef.current.querySelector('.small-study-card-active')
-    activeCard?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'center' })
-  }, [activeSlide, reducedMotion])
-
   function moveSlide(direction) {
     setActiveSlide((current) => (current + direction + studySlides.length) % studySlides.length)
   }
@@ -216,7 +209,7 @@ function SmallStudySlides() {
             <button type="button" aria-label="Next study slide" onClick={() => moveSlide(1)}>→</button>
           </div>
         </div>
-        <div className="small-study-track" ref={trackRef}>
+        <div className="small-study-track">
           {studySlides.map((slide, index) => (
             <article
               className={`small-study-card${activeSlide === index ? ' small-study-card-active' : ''}`}
