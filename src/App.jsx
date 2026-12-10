@@ -1,8 +1,26 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
-import { categories, examFormats, navigationItems } from './data/catalog.js'
+import { categories, navigationItems } from './data/catalog.js'
+import { getExamSuggestions, searchExams } from './data/examSearch.js'
+import { LOCAL_ATTEMPTS_KEY } from './portal/localExamStore.js'
+import { localFreePapers } from './data/localPapers.js'
 
 const Portal = lazy(() => import('./portal/LocalPortal.jsx'))
+
+function BrandedLoader() {
+  return (
+    <div className="branded-loader" role="status" aria-live="polite">
+      <div className="loader-emblem" aria-hidden="true">
+        <span className="loader-page loader-page-one" />
+        <span className="loader-page loader-page-two" />
+        <span className="loader-page loader-page-three" />
+      </div>
+      <strong>EXAM PORTAL</strong>
+      <span className="loader-caption">Preparing your learning space</span>
+      <span className="loader-track" aria-hidden="true"><i /></span>
+    </div>
+  )
+}
 
 const currentYear = new Date().getFullYear()
 const heroSlides = [
@@ -74,9 +92,12 @@ function Brand({ light = false }) {
   return (
     <a className={`brand${light ? ' brand-light' : ''}`} href="#home" aria-label="Exam Portal home">
       <span className="brand-mark" aria-hidden="true">
-        <span />
-        <span />
-        <span />
+        <svg className="brand-symbol" viewBox="0 0 32 32" fill="none">
+          <path className="brand-book brand-book-left" d="M5.5 8.5c4.1-1.8 7.6-1.4 10.5 1v15c-2.9-2.4-6.4-2.8-10.5-1z" />
+          <path className="brand-book brand-book-right" d="M16 9.5c2.9-2.4 6.4-2.8 10.5-1v15c-4.1-1.8-7.6-1.4-10.5 1z" />
+          <path className="brand-book-spine" d="M16 9.5v15" />
+          <path className="brand-spark" d="m23 3 .8 2.2L26 6l-2.2.8L23 9l-.8-2.2L20 6l2.2-.8z" />
+        </svg>
       </span>
       <span className="brand-wordmark">exam<span>portal</span></span>
     </a>
@@ -297,11 +318,33 @@ function Categories() {
 }
 
 function ExamCatalog({ onOpenExam }) {
-  const [activeFilter, setActiveFilter] = useState('All practice')
-  const filters = ['All practice', 'JEE', 'Quant', 'Reasoning', 'Aptitude', 'Competitive']
-  const visibleFormats = activeFilter === 'All practice'
-    ? examFormats
-    : examFormats.filter((exam) => exam.category === activeFilter)
+  const [query, setQuery] = useState('')
+  const [activeFilter, setActiveFilter] = useState('All Exams')
+  const [sort, setSort] = useState('Popularity')
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const filters = ['All Exams', 'Free Exams', 'Paid Exams', 'Recent Activity', 'Popular Exams', 'Completed Exams', 'Not Attempted', 'Subject-wise Exams']
+  const attempts = (() => {
+    try {
+      const saved = window.localStorage.getItem(LOCAL_ATTEMPTS_KEY)
+      if (!saved) return []
+      const parsed = JSON.parse(saved)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })()
+  const durationBySlug = new Map()
+  localFreePapers.forEach((paper) => {
+    durationBySlug.set(paper.examSlug, paper.durationSeconds)
+  })
+  const visibleFormats = searchExams(query, {
+    filter: activeFilter,
+    sort,
+    attempts,
+    papers: localFreePapers,
+    durationBySlug,
+  })
+  const suggestions = getExamSuggestions(query)
 
   return (
     <section className="exams-section section-space" id="exams">
@@ -314,6 +357,52 @@ function ExamCatalog({ onOpenExam }) {
             description="Explore focused practice formats across the subjects you care about."
           />
           <a className="text-link catalog-link" href="#pricing">See access options <Icon name="arrow" size={16} /></a>
+        </div>
+        <div className="exam-search-area">
+          <div className="exam-search-control">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4 4" />
+            </svg>
+            <input
+              type="search"
+              value={query}
+              placeholder="Search exam, subject, category or Paid / Free"
+              aria-label="Search examinations"
+              aria-expanded={suggestionsOpen && suggestions.length > 0}
+              onChange={(event) => { setQuery(event.target.value); setSuggestionsOpen(true) }}
+              onFocus={() => setSuggestionsOpen(true)}
+              onBlur={() => window.setTimeout(() => setSuggestionsOpen(false), 120)}
+            />
+            {query && (
+              <button type="button" className="exam-search-clear" aria-label="Clear exam search" onClick={() => setQuery('')}>×</button>
+            )}
+            {suggestionsOpen && query && suggestions.length > 0 && (
+              <div className="exam-search-suggestions" role="listbox">
+                {suggestions.map((suggestion) => (
+                  <button
+                    type="button"
+                    role="option"
+                    key={suggestion.examSlug}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => { setQuery(suggestion.title); setSuggestionsOpen(false) }}
+                  >
+                    <span>{suggestion.title}</span>
+                    <small>{suggestion.accessType === 'free' ? 'Free' : 'Paid'} · {suggestion.category}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <label className="exam-sort-control">
+            <span>Sort</span>
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option>Popularity</option>
+              <option>Latest Activity</option>
+              <option>Price: Low to High</option>
+              <option>Duration</option>
+            </select>
+          </label>
         </div>
         <div className="filter-row" role="group" aria-label="Filter practice formats">
           {filters.map((filter) => (
@@ -328,6 +417,11 @@ function ExamCatalog({ onOpenExam }) {
             </button>
           ))}
         </div>
+        <div className="exam-results-meta" role="status">
+          <strong>{visibleFormats.length}</strong> matching exam{visibleFormats.length === 1 ? '' : 's'}
+          {query && <button type="button" onClick={() => setQuery('')}>Clear search</button>}
+        </div>
+        {visibleFormats.length > 0 ? (
         <div className="exam-grid">
           {visibleFormats.map((exam, index) => (
             <article className="exam-card" key={exam.title} style={{ '--card-index': index }}>
@@ -355,6 +449,14 @@ function ExamCatalog({ onOpenExam }) {
             </article>
           ))}
         </div>
+        ) : (
+          <div className="exam-empty-state">
+            <span aria-hidden="true">⌕</span>
+            <h3>No matching examinations</h3>
+            <p>Try another exam name, subject, category or access type.</p>
+            <button type="button" onClick={() => { setQuery(''); setActiveFilter('All Exams') }}>Reset search</button>
+          </div>
+        )}
         <p className="catalog-note">Pro prices are shown for reference only. Weekly publishing and checkout are not available in this browser-only version.</p>
       </div>
     </section>
@@ -514,7 +616,7 @@ function App() {
 
   if (portalOpen) {
     return (
-      <Suspense fallback={<div className="portal-shell"><p className="portal-loading">Loading local practice papers…</p></div>}>
+      <Suspense fallback={<BrandedLoader />}>
         <Portal
           examIntent={examIntent}
           onExamIntentHandled={() => setExamIntent(null)}

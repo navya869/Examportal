@@ -2,7 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { categories, examFormats } from '../data/catalog.js'
 import { localFreePapers } from '../data/localPapers.js'
 import { getFacePose, isFaceTurned } from './facePose.js'
-import { LOCAL_ATTEMPTS_KEY, readLocalAttempts, scoreLocalPaper, writeLocalAttempts } from './localExamStore.js'
+import {
+  LOCAL_ATTEMPTS_KEY,
+  LOCAL_BOOKMARKS_KEY,
+  LOCAL_RECENT_KEY,
+  LOCAL_STUDY_PLAN_KEY,
+  calculateLocalDashboard,
+  readLocalJson,
+  readLocalAttempts,
+  readLocalProfile,
+  scoreLocalPaper,
+  writeLocalAttempts,
+  writeLocalProfile,
+  writeLocalJson,
+} from './localExamStore.js'
 import { resultFeedback } from './resultFeedback.js'
 import './portal.css'
 
@@ -57,6 +70,14 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
   const [attempts, setAttempts] = useState(initial.attempts)
   const attemptsRef = useRef(initial.attempts)
   const [storageError, setStorageError] = useState(initial.error)
+  const [workspaceView, setWorkspaceView] = useState('Practice')
+  const [profile, setProfile] = useState(() => readLocalProfile(window.localStorage))
+  const [profileDraft, setProfileDraft] = useState(profile)
+  const [bookmarks, setBookmarks] = useState(() => readLocalJson(window.localStorage, LOCAL_BOOKMARKS_KEY, []))
+  const [recentPapers, setRecentPapers] = useState(() => readLocalJson(window.localStorage, LOCAL_RECENT_KEY, []))
+  const [studyPlan, setStudyPlan] = useState(() => readLocalJson(window.localStorage, LOCAL_STUDY_PLAN_KEY, { dailyMinutes: 30, weeklyGoal: 3, targetDate: '' }))
+  const [activityRange, setActivityRange] = useState('Weekly')
+  const [rangeNow] = useState(() => Date.now())
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [selectedPaper, setSelectedPaper] = useState(null)
   const [activeAttempt, setActiveAttempt] = useState(null)
@@ -76,6 +97,68 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
     } catch (error) {
       setStorageError(`Your current session is still available, but this browser could not save it: ${messageFrom(error, 'storage is unavailable')}`)
     }
+  }
+
+  function saveProfile(event) {
+    event.preventDefault()
+    try {
+      writeLocalProfile(window.localStorage, profileDraft)
+      setProfile(profileDraft)
+      setNotice('Local profile updated.')
+    } catch (error) {
+      setStorageError(messageFrom(error, 'Unable to save your local profile.'))
+    }
+  }
+
+  function toggleBookmark(paperId) {
+    const next = bookmarks.includes(paperId)
+      ? bookmarks.filter((id) => id !== paperId)
+      : [paperId, ...bookmarks]
+    setBookmarks(next)
+    try {
+      writeLocalJson(window.localStorage, LOCAL_BOOKMARKS_KEY, next)
+    } catch (error) {
+      setStorageError(messageFrom(error, 'Unable to save bookmarks.'))
+    }
+  }
+
+  function openPaper(paper) {
+    const next = [paper.id, ...recentPapers.filter((id) => id !== paper.id)].slice(0, 8)
+    setRecentPapers(next)
+    try {
+      writeLocalJson(window.localStorage, LOCAL_RECENT_KEY, next)
+    } catch (error) {
+      setStorageError(messageFrom(error, 'Unable to save recent exam activity.'))
+    }
+    setSelectedPaper(paper)
+    setErrorMessage('')
+  }
+
+  function saveStudyPlan(event) {
+    event.preventDefault()
+    try {
+      writeLocalJson(window.localStorage, LOCAL_STUDY_PLAN_KEY, studyPlan)
+      setNotice('Study plan saved on this device.')
+    } catch (error) {
+      setStorageError(messageFrom(error, 'Unable to save the study plan.'))
+    }
+  }
+
+  function printCertificate(attempt, paper) {
+    if (!attempt?.result || attempt.result.percentage < 40) return
+    const certificateWindow = window.open('', '_blank', 'noopener,noreferrer')
+    if (!certificateWindow) {
+      setNotice('Your browser blocked the certificate window. Allow pop-ups and try again.')
+      return
+    }
+    const studentName = profile.name?.trim() || 'Exam Portal Student'
+    certificateWindow.document.write(`<!doctype html><html><head><title>Practice Certificate</title><style>
+      body{font-family:Georgia,serif;margin:0;display:grid;min-height:100vh;place-items:center;background:#f7f5fb;color:#24213b}
+      article{width:760px;max-width:calc(100vw - 60px);padding:55px;text-align:center;border:10px solid #7654d9;outline:2px solid #d9d0ef;outline-offset:-20px;background:white}
+      h1{font-size:38px;margin:18px 0}h2{font-size:28px;margin:12px 0;color:#7654d9}.score{font-size:22px;font-weight:bold}.meta{margin-top:28px;font-size:13px;color:#777487}
+      @media print{body{background:white}article{max-width:none}}
+    </style></head><body><article><p>EXAM PORTAL</p><h1>Certificate of Practice Completion</h1><p>This certifies that</p><h2>${studentName.replace(/[<>&]/g, '')}</h2><p>completed</p><p><strong>${paper?.title || 'Practice examination'}</strong></p><p class="score">${attempt.result.percentage}% score</p><div class="meta">Issued ${new Date(attempt.submittedAt).toLocaleDateString()} · Browser-verified practice record · Not an official certification</div></article><script>window.onload=()=>window.print()<\\/script></body></html>`)
+    certificateWindow.document.close()
   }
 
   function saveAttempt(updatedAttempt) {
@@ -184,16 +267,44 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
     const previous = attemptsByPaper.get(attempt.paperId)
     if (!previous || attempt.startedAt > previous.startedAt) attemptsByPaper.set(attempt.paperId, attempt)
   }
+  const dashboard = calculateLocalDashboard(attempts, localFreePapers)
+  const rangeDays = activityRange === 'Daily' ? 1 : activityRange === 'Weekly' ? 7 : activityRange === 'Monthly' ? 30 : 365
+  const rangeStart = activityRange === 'All Time' ? 0 : rangeNow - rangeDays * 24 * 60 * 60 * 1000
+  const rangedAttempts = attempts.filter((attempt) => attempt.startedAt >= rangeStart)
+  const rangedSubmitted = rangedAttempts.filter((attempt) => attempt.status === 'submitted')
+  const rangedAverage = rangedSubmitted.length
+    ? Math.round(rangedSubmitted.reduce((sum, attempt) => sum + Number(attempt.result?.percentage || 0), 0) / rangedSubmitted.length)
+    : 0
 
   return (
     <div className="portal-shell local-portal">
       <header className="portal-header">
         <a className="portal-brand" href="#home" onClick={(event) => { event.preventDefault(); if (!activeAttempt) onClose() }}>
-          <span className="portal-brand-mark">E</span>
+          <span className="portal-brand-mark" aria-hidden="true">
+            <svg className="portal-brand-symbol" viewBox="0 0 32 32" fill="none">
+              <path className="brand-book brand-book-left" d="M5.5 8.5c4.1-1.8 7.6-1.4 10.5 1v15c-2.9-2.4-6.4-2.8-10.5-1z" />
+              <path className="brand-book brand-book-right" d="M16 9.5c2.9-2.4 6.4-2.8 10.5-1v15c-4.1-1.8-7.6-1.4-10.5 1z" />
+              <path className="brand-book-spine" d="M16 9.5v15" />
+              <path className="brand-spark" d="m23 3 .8 2.2L26 6l-2.2.8L23 9l-.8-2.2L20 6l2.2-.8z" />
+            </svg>
+          </span>
           <span>exam<span>portal</span></span>
         </a>
         <div className="portal-header-actions">
           <span className="portal-role">Local practice · no account</span>
+          <nav className="portal-view-tabs" aria-label="Workspace">
+            {['Practice', 'Dashboard', 'History', 'Plan', 'Updates'].map((view) => (
+              <button
+                type="button"
+                key={view}
+                className={workspaceView === view ? 'portal-view-tab portal-view-tab-active' : 'portal-view-tab'}
+                onClick={() => setWorkspaceView(view)}
+                disabled={Boolean(activeAttempt)}
+              >
+                {view}
+              </button>
+            ))}
+          </nav>
           <button className="portal-quiet-button" type="button" onClick={onClose} disabled={Boolean(activeAttempt)}>
             {activeAttempt ? 'Exam in progress' : 'Back to website'}
           </button>
@@ -214,6 +325,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
         <LocalResultReport
           attempt={activeResult.attempt}
           paper={activeResult.paper}
+          attempts={attempts}
           onBack={() => { setActiveResult(null); setNotice('') }}
         />
       ) : (
@@ -238,6 +350,142 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
           <p className="local-privacy-note">
             No account, server or payment service is connected. Scores and answer keys are stored and calculated on this device; they are for practice, not secure assessment.
           </p>
+
+          {workspaceView === 'Dashboard' && (
+            <>
+              <section className="portal-panel local-dashboard-profile">
+                <div className="portal-profile-summary">
+                  <span className="portal-profile-avatar">{(profile.name || 'Student').trim().charAt(0).toUpperCase()}</span>
+                  <div>
+                    <span className="portal-overline">LOCAL STUDENT PROFILE</span>
+                    <h2>{profile.name || 'Student learner'}</h2>
+                    <p>{profile.email || 'No email saved'} · {profile.education || 'Education not added'}</p>
+                  </div>
+                </div>
+                <form className="portal-profile-form" onSubmit={saveProfile}>
+                  <label>Full name<input value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
+                  <label>Email<input type="email" value={profileDraft.email} onChange={(event) => setProfileDraft({ ...profileDraft, email: event.target.value })} /></label>
+                  <label>Education<input value={profileDraft.education} onChange={(event) => setProfileDraft({ ...profileDraft, education: event.target.value })} /></label>
+                  <label>Student ID<input value={profileDraft.studentId} onChange={(event) => setProfileDraft({ ...profileDraft, studentId: event.target.value })} /></label>
+                  <button className="portal-primary-button" type="submit">Save profile</button>
+                </form>
+              </section>
+
+              <section className="portal-dashboard-grid" aria-label="Performance summary">
+                {[
+                  ['Exams attempted', dashboard.attempted],
+                  ['Completed', dashboard.completed],
+                  ['Passed', dashboard.passed],
+                  ['Failed', dashboard.failed],
+                  ['Average score', `${dashboard.average}%`],
+                  ['Highest score', `${dashboard.highest}%`],
+                  ['Practice sessions', dashboard.practiceSessions],
+                  ['Study time', `${Math.max(1, Math.round(dashboard.studySeconds / 60))} min`],
+                ].map(([label, value]) => (
+                  <article className="portal-stat-card" key={label}><span>{label}</span><strong>{value}</strong></article>
+                ))}
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">ACTIVITY PERFORMANCE</span><h2>{activityRange} progress</h2></div>
+                  <div className="portal-range-tabs" role="group" aria-label="Activity range">
+                    {['Daily', 'Weekly', 'Monthly', 'All Time'].map((range) => (
+                      <button type="button" key={range} className={activityRange === range ? 'portal-range-active' : ''} onClick={() => setActivityRange(range)}>{range}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="portal-activity-summary">
+                  <article><span>Attempts</span><strong>{rangedAttempts.length}</strong></article>
+                  <article><span>Submitted</span><strong>{rangedSubmitted.length}</strong></article>
+                  <article><span>Average score</span><strong>{rangedAverage}%</strong></article>
+                  <article><span>Study time</span><strong>{Math.max(0, Math.round(rangedSubmitted.reduce((sum, attempt) => sum + Math.max(0, (attempt.submittedAt || attempt.startedAt) - attempt.startedAt), 0) / 60000))}m</strong></article>
+                </div>
+                <div className="portal-progress-chart" aria-label={`${activityRange} score chart`}>
+                  {(activityRange === 'All Time' ? rangedSubmitted.slice(-12) : rangedSubmitted.slice(-7)).map((attempt) => (
+                    <div className="portal-chart-column" key={attempt.id} title={`${attempt.result?.percentage || 0}%`}>
+                      <span style={{ height: `${Math.max(8, Math.min(100, Number(attempt.result?.percentage || 0)))}%` }} />
+                      <small>{attempt.result?.percentage || 0}%</small>
+                    </div>
+                  ))}
+                  {rangedSubmitted.length === 0 && <p className="portal-muted">No submitted activity in this range.</p>}
+                </div>
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">PRIVATE LOCAL SCOREBOARD</span><h2>Your personal ranking</h2></div>
+                  <span className="portal-count">No public student data</span>
+                </div>
+                {dashboard.completed === 0 ? (
+                  <p className="portal-muted">Complete a submitted exam to compare your own result against your previous attempts.</p>
+                ) : (
+                  <div className="portal-local-ranking">
+                    <article><span>Highest score</span><strong>{dashboard.highest}%</strong></article>
+                    <article><span>Average score</span><strong>{dashboard.average}%</strong></article>
+                    <article><span>Rank among own attempts</span><strong>{[...attempts].filter((attempt) => attempt.status === 'submitted').sort((a, b) => b.result.percentage - a.result.percentage)[0]?.result.percentage === dashboard.highest ? '#1' : '—'}</strong></article>
+                  </div>
+                )}
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">SUBJECT PERFORMANCE</span><h2>Progress by subject</h2></div>
+                  <span className="portal-count">{dashboard.subjects.length} subjects</span>
+                </div>
+                {dashboard.subjects.length === 0 ? (
+                  <div className="portal-empty"><strong>No subject scores yet.</strong><span>Complete a practice paper to calculate subject performance.</span></div>
+                ) : (
+                  <div className="portal-subject-bars">
+                    {dashboard.subjects.map((item) => (
+                      <div className="portal-subject-bar" key={item.subject}>
+                        <div><span>{item.subject}</span><strong>{item.average}%</strong></div>
+                        <span className="portal-progress-track"><i style={{ width: `${Math.max(0, Math.min(100, item.average))}%` }} /></span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">SMART RECOMMENDATIONS</span><h2>Weak subjects to practice</h2></div>
+                </div>
+                {dashboard.weakest.length === 0 ? (
+                  <p className="portal-muted">Complete an exam to receive recommendations based on your actual scores.</p>
+                ) : (
+                  <div className="portal-recommendations">
+                    {dashboard.weakest.map((item) => (
+                      <article key={item.subject}>
+                        <strong>{item.subject}</strong>
+                        <span>{item.average}% average · Recommended: another free practice paper</span>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {workspaceView === 'Practice' && (
+            <>
+
+          {attempts.some((attempt) => attempt.status === 'in_progress') && (
+            <section className="portal-panel portal-continue-panel">
+              <div className="portal-panel-heading">
+                <div><span className="portal-overline">CONTINUE PRACTICE</span><h2>Unfinished saved attempt</h2></div>
+              </div>
+              {[...attempts].filter((attempt) => attempt.status === 'in_progress').sort((a, b) => b.startedAt - a.startedAt).slice(0, 3).map((attempt) => {
+                const paper = freePaperById.get(attempt.paperId)
+                return (
+                  <button type="button" className="portal-continue-row" key={attempt.id} onClick={() => paper && openPaper(paper)}>
+                    <span><strong>{paper?.title || 'Practice paper'}</strong><small>{Object.keys(attempt.answers || {}).length} answers saved</small></span>
+                    <span>Continue →</span>
+                  </button>
+                )
+              })}
+            </section>
+          )}
 
           <section className="portal-panel">
             <div className="portal-panel-heading">
@@ -268,7 +516,15 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                 const attempt = attemptsByPaper.get(paper.id)
                 return (
                   <article className="portal-paper-card" key={paper.id}>
-                    <div className="portal-paper-tags"><span className="portal-tag tag-free">FREE PRACTICE</span></div>
+                    <div className="portal-paper-tags">
+                      <span className="portal-tag tag-free">FREE PRACTICE</span>
+                      <button
+                        type="button"
+                        className={bookmarks.includes(paper.id) ? 'portal-bookmark portal-bookmark-active' : 'portal-bookmark'}
+                        aria-label={bookmarks.includes(paper.id) ? `Remove bookmark: ${paper.title}` : `Bookmark: ${paper.title}`}
+                        onClick={() => toggleBookmark(paper.id)}
+                      >{bookmarks.includes(paper.id) ? '★' : '☆'}</button>
+                    </div>
                     <span className="portal-paper-exam">{paper.examTitle}</span>
                     <h3>{paper.title}</h3>
                     <p>{paper.description}</p>
@@ -277,7 +533,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                       <span>{Math.floor(paper.durationSeconds / 60)} min</span>
                     </div>
                     {attempt?.status === 'in_progress' && <p className="portal-purchase-note">Saved attempt · timer continues while you are away.</p>}
-                    <button className="portal-primary-button" type="button" onClick={() => { setSelectedPaper(paper); setErrorMessage('') }}>
+                    <button className="portal-primary-button" type="button" onClick={() => openPaper(paper)}>
                       {attempt?.status === 'in_progress' ? 'Resume attempt' : attempt ? 'Retake paper' : 'Start paper'}
                     </button>
                   </article>
@@ -337,6 +593,166 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
               </div>
             )}
           </section>
+            </>
+          )}
+
+          {workspaceView === 'History' && (
+            <>
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">EXAM HISTORY</span><h2>Every saved attempt</h2></div>
+                  <span className="portal-count">{attempts.length} attempts</span>
+                </div>
+                {attempts.length === 0 ? (
+                  <div className="portal-empty"><strong>No exam history yet.</strong><span>Submit or start a free paper to build your local history.</span></div>
+                ) : (
+                  <div className="portal-table-wrap">
+                    <table className="portal-table">
+                      <thead><tr><th>Paper</th><th>Access</th><th>Status</th><th>Attempt date</th><th>Score</th></tr></thead>
+                      <tbody>{[...attempts].sort((a, b) => b.startedAt - a.startedAt).map((attempt) => {
+                        const paper = freePaperById.get(attempt.paperId)
+                        return (
+                          <tr key={attempt.id}>
+                            <td>{paper?.title || 'Practice paper'}</td>
+                            <td>Free</td>
+                            <td><span className={`portal-status ${attempt.status === 'submitted' ? 'status-done' : 'status-active'}`}>{attempt.status.replace('_', ' ')}</span></td>
+                            <td>{formatDate(attempt.startedAt)}</td>
+                            <td>{attempt.status === 'submitted'
+                              ? <button className="portal-inline-button" type="button" onClick={() => setActiveResult({ attempt, paper })}>{attempt.result.percentage}% · View</button>
+                              : <button className="portal-inline-button" type="button" onClick={() => openPaper(paper)}>Resume</button>}
+                            </td>
+                          </tr>
+                        )
+                      })}</tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">SHORTCUTS</span><h2>Saved and recently viewed</h2></div>
+                </div>
+                <div className="portal-history-shortcuts">
+                  <div>
+                    <strong>Bookmarked exams</strong>
+                    {bookmarks.length === 0
+                      ? <p className="portal-muted">No saved exams yet.</p>
+                      : localFreePapers.filter((paper) => bookmarks.includes(paper.id)).map((paper) => (
+                          <button type="button" key={paper.id} onClick={() => openPaper(paper)}>{paper.title}</button>
+                        ))}
+                  </div>
+                  <div>
+                    <strong>Recently viewed</strong>
+                    {recentPapers.length === 0
+                      ? <p className="portal-muted">No recent exam setup opened.</p>
+                      : localFreePapers.filter((paper) => recentPapers.includes(paper.id)).sort((a, b) => recentPapers.indexOf(a.id) - recentPapers.indexOf(b.id)).map((paper) => (
+                          <button type="button" key={paper.id} onClick={() => openPaper(paper)}>{paper.title}</button>
+                        ))}
+                  </div>
+                </div>
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">CERTIFICATES</span><h2>Eligible practice certificates</h2></div>
+                  <span className="portal-count">40% or higher</span>
+                </div>
+                {attempts.filter((attempt) => attempt.status === 'submitted' && Number(attempt.result?.percentage || 0) >= 40).length === 0 ? (
+                  <p className="portal-muted">Complete a submitted practice exam with at least 40% to unlock a printable certificate.</p>
+                ) : (
+                  <div className="portal-certificate-list">
+                    {[...attempts].filter((attempt) => attempt.status === 'submitted' && Number(attempt.result?.percentage || 0) >= 40).sort((a, b) => b.submittedAt - a.submittedAt).map((attempt) => {
+                      const paper = freePaperById.get(attempt.paperId)
+                      return (
+                        <article key={attempt.id}>
+                          <div><strong>{paper?.title || 'Practice examination'}</strong><span>{attempt.result.percentage}% · {formatDate(attempt.submittedAt)}</span></div>
+                          <button type="button" className="portal-secondary-button" onClick={() => printCertificate(attempt, paper)}>Print certificate</button>
+                        </article>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {workspaceView === 'Plan' && (
+            <>
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">PERSONAL STUDY PLANNER</span><h2>Set your preparation targets</h2></div>
+                  <span className="portal-count">{Math.round(dashboard.studySeconds / 60)} minutes recorded</span>
+                </div>
+                <form className="portal-plan-form" onSubmit={saveStudyPlan}>
+                  <label>Daily study target
+                    <select value={studyPlan.dailyMinutes} onChange={(event) => setStudyPlan({ ...studyPlan, dailyMinutes: Number(event.target.value) })}>
+                      <option value={15}>15 minutes</option>
+                      <option value={30}>30 minutes</option>
+                      <option value={45}>45 minutes</option>
+                      <option value={60}>60 minutes</option>
+                      <option value={90}>90 minutes</option>
+                    </select>
+                  </label>
+                  <label>Weekly exam goal
+                    <select value={studyPlan.weeklyGoal} onChange={(event) => setStudyPlan({ ...studyPlan, weeklyGoal: Number(event.target.value) })}>
+                      {[1, 2, 3, 4, 5, 7].map((goal) => <option value={goal} key={goal}>{goal} exam{goal === 1 ? '' : 's'}</option>)}
+                    </select>
+                  </label>
+                  <label>Target date
+                    <input type="date" value={studyPlan.targetDate} onChange={(event) => setStudyPlan({ ...studyPlan, targetDate: event.target.value })} />
+                  </label>
+                  <button className="portal-primary-button" type="submit">Save study plan</button>
+                </form>
+              </section>
+
+              <section className="portal-dashboard-grid" aria-label="Study plan progress">
+                <article className="portal-stat-card"><span>Completed exams</span><strong>{dashboard.completed}</strong></article>
+                <article className="portal-stat-card"><span>Weekly goal</span><strong>{studyPlan.weeklyGoal}</strong></article>
+                <article className="portal-stat-card"><span>Practice sessions</span><strong>{dashboard.practiceSessions}</strong></article>
+                <article className="portal-stat-card"><span>Daily target</span><strong>{studyPlan.dailyMinutes}m</strong></article>
+              </section>
+
+              <section className="portal-panel">
+                <div className="portal-panel-heading">
+                  <div><span className="portal-overline">ACHIEVEMENTS</span><h2>Genuine local milestones</h2></div>
+                </div>
+                <div className="portal-achievements">
+                  <article className={dashboard.completed >= 1 ? 'achievement-earned' : ''}><span>01</span><strong>First exam completed</strong><small>{dashboard.completed >= 1 ? 'Earned' : 'Complete one submitted exam'}</small></article>
+                  <article className={dashboard.completed >= 3 ? 'achievement-earned' : ''}><span>03</span><strong>Consistent practice</strong><small>{dashboard.completed >= 3 ? 'Earned' : 'Complete three submitted exams'}</small></article>
+                  <article className={dashboard.completed >= studyPlan.weeklyGoal ? 'achievement-earned' : ''}><span>↗</span><strong>Study goal reached</strong><small>{dashboard.completed >= studyPlan.weeklyGoal ? 'Earned' : `Complete ${studyPlan.weeklyGoal} exams`}</small></article>
+                  <article className={dashboard.highest >= 80 ? 'achievement-earned' : ''}><span>80</span><strong>High-score milestone</strong><small>{dashboard.highest >= 80 ? 'Earned' : 'Score at least 80%'}</small></article>
+                </div>
+              </section>
+            </>
+          )}
+
+          {workspaceView === 'Updates' && (
+            <section className="portal-panel">
+              <div className="portal-panel-heading">
+                <div><span className="portal-overline">NOTIFICATIONS</span><h2>Practice updates</h2></div>
+                <span className="portal-count">Local activity</span>
+              </div>
+              <div className="portal-notifications">
+                {dashboard.completed > 0 && (
+                  <article><span>Result</span><strong>{dashboard.completed} submitted exam{dashboard.completed === 1 ? '' : 's'} recorded</strong><small>Your latest average is {dashboard.average}%.</small></article>
+                )}
+                {attempts.some((attempt) => attempt.status === 'in_progress') && (
+                  <article><span>Reminder</span><strong>You have an unfinished practice attempt</strong><small>Open Practice and continue your saved answers.</small></article>
+                )}
+                {dashboard.weakest.length > 0 && (
+                  <article><span>Study</span><strong>Practice {dashboard.weakest[0].subject}</strong><small>Your lowest subject average is {dashboard.weakest[0].average}%.</small></article>
+                )}
+                {bookmarks.length > 0 && (
+                  <article><span>Saved</span><strong>{bookmarks.length} bookmarked paper{bookmarks.length === 1 ? '' : 's'}</strong><small>Find your saved exams in History.</small></article>
+                )}
+                <article><span>Free practice</span><strong>{localFreePapers.length} offline papers are available</strong><small>All listed free practice is ready in this browser.</small></article>
+                {dashboard.completed === 0 && !attempts.some((attempt) => attempt.status === 'in_progress') && bookmarks.length === 0 && (
+                  <p className="portal-muted">No new personalized activity yet. Completing a paper or bookmarking an exam creates updates here.</p>
+                )}
+              </div>
+            </section>
+          )}
         </main>
       )}
 
@@ -753,10 +1169,15 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
   )
 }
 
-function LocalResultReport({ attempt, paper, onBack }) {
+function LocalResultReport({ attempt, paper, attempts = [], onBack }) {
   const result = attempt.result
   const feedback = resultFeedback(result.percentage)
   const questionResults = new Map(result.questionResults.map((item) => [item.questionId, item]))
+  const elapsedSeconds = Math.max(0, Math.round(((attempt.submittedAt || attempt.startedAt) - attempt.startedAt) / 1000))
+  const elapsedLabel = `${Math.floor(elapsedSeconds / 60)}m ${elapsedSeconds % 60}s`
+  const previous = [...attempts]
+    .filter((item) => item.status === 'submitted' && item.paperId === attempt.paperId && item.id !== attempt.id)
+    .sort((a, b) => b.submittedAt - a.submittedAt)[0]
 
   return (
     <main className="portal-content">
@@ -780,6 +1201,8 @@ function LocalResultReport({ attempt, paper, onBack }) {
         <article><span>PERCENTAGE</span><strong>{result.percentage}%</strong></article>
         <article><span>ACCURACY</span><strong>{result.accuracy}%</strong></article>
         <article><span>CORRECT / INCORRECT / UNANSWERED</span><strong>{result.correctCount} / {result.incorrectCount} / {result.unansweredCount}</strong></article>
+        <article><span>TIME TAKEN</span><strong>{elapsedLabel}</strong></article>
+        <article><span>PREVIOUS ATTEMPT</span><strong>{previous ? `${previous.result?.percentage || 0}% → ${result.percentage}%` : 'First attempt'}</strong></article>
       </div>
       <section className="portal-panel">
         <div className="portal-panel-heading">

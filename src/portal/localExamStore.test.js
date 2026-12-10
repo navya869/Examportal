@@ -1,13 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LOCAL_ATTEMPTS_KEY, readLocalAttempts, scoreLocalPaper, writeLocalAttempts } from './localExamStore.js'
+import {
+  LOCAL_BOOKMARKS_KEY,
+  LOCAL_PROFILE_KEY,
+  calculateLocalDashboard,
+  readLocalJson,
+  readLocalAttempts,
+  readLocalProfile,
+  scoreLocalPaper,
+  writeLocalAttempts,
+  writeLocalJson,
+} from './localExamStore.js'
 
 function memoryStorage(initialValue = null) {
   let value = initialValue
   return {
     getItem: () => value,
     setItem: (key, next) => {
-      assert.equal(key, LOCAL_ATTEMPTS_KEY)
+      assert.ok(typeof key === 'string' && key.length > 0)
       value = next
     },
   }
@@ -49,4 +59,57 @@ test('local scoring reports score, accuracy, unanswered and negative marking', (
       { questionId: 'q3', selectedIndex: null, correct: false, earnedMarks: 0 },
     ],
   })
+})
+
+test('dashboard statistics are calculated only from submitted local attempts', () => {
+  const papers = [{
+    id: 'paper-1',
+    examSlug: 'quantitative-aptitude-starter',
+  }]
+  const attempts = [
+    {
+      paperId: 'paper-1',
+      status: 'submitted',
+      startedAt: 1000,
+      submittedAt: 61000,
+      result: { percentage: 75 },
+    },
+    {
+      paperId: 'paper-1',
+      status: 'submitted',
+      startedAt: 70000,
+      submittedAt: 130000,
+      result: { percentage: 25 },
+    },
+  ]
+
+  const dashboard = calculateLocalDashboard(attempts, papers)
+  assert.equal(dashboard.attempted, 2)
+  assert.equal(dashboard.completed, 2)
+  assert.equal(dashboard.passed, 1)
+  assert.equal(dashboard.failed, 1)
+  assert.equal(dashboard.average, 50)
+  assert.equal(dashboard.highest, 75)
+  assert.equal(dashboard.studySeconds, 120000)
+  assert.equal(dashboard.weakest[0].subject, 'quantitative-aptitude-starter')
+})
+
+test('bookmarks round-trip and invalid JSON falls back safely', () => {
+  const storage = memoryStorage()
+  writeLocalJson(storage, LOCAL_BOOKMARKS_KEY, ['paper-1', 'paper-2'])
+  assert.deepEqual(readLocalJson(storage, LOCAL_BOOKMARKS_KEY, []), ['paper-1', 'paper-2'])
+  assert.deepEqual(readLocalJson(memoryStorage('{broken'), LOCAL_BOOKMARKS_KEY, []), [])
+})
+
+test('profile and generic storage reads survive unavailable browser storage', () => {
+  const unavailableStorage = {
+    getItem: () => { throw new Error('storage blocked') },
+  }
+  assert.deepEqual(readLocalProfile(unavailableStorage), {
+    name: '',
+    email: '',
+    education: '',
+    studentId: '',
+  })
+  assert.deepEqual(readLocalJson(unavailableStorage, LOCAL_PROFILE_KEY, []), [])
 })

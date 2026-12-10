@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-  font-family: 'Inter', 'Segoe UI', sans-serif;
-  color: #24213b;
-  background: #fff;
+  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+  color: #1d2925;
+  background: #fbfaf6;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -11,14 +11,19 @@
   font-optical-sizing: auto;
   font-weight: 400;
 
-  --ink: #24213b;
-  --muted: #77768a;
-  --purple: #7654d9;
-  --purple-dark: #6140c6;
-  --navy: #201b3f;
-  --soft-lilac: #f7f5fc;
-  --line: #eceaf2;
-  --heading: 'Outfit', 'Segoe UI', sans-serif;
+  --ink: #20263a;
+  --muted: #6b7282;
+  --purple: #3157b7;
+  --purple-dark: #233f91;
+  --navy: #1d2845;
+  --soft-lilac: #f3f5fa;
+  --line: #e2e6ef;
+  --heading: 'Manrope', 'Segoe UI', sans-serif;
+  --surface: #f8f9fc;
+  --surface-raised: #ffffff;
+  --accent: #3157b7;
+  --accent-soft: #e9eefb;
+  --accent-warm: #e19a50;
 }
 
 * {
@@ -37,7 +42,7 @@ body {
 body,
 button,
 a {
-  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-family: 'DM Sans', 'Segoe UI', sans-serif;
 }
 
 button,
@@ -56,11 +61,11 @@ button {
 
 ::selection {
   color: #fff;
-  background: #7654d9;
+  background: #3157b7;
 }
 
 :focus-visible {
-  outline: 3px solid #aa96f5;
+  outline: 3px solid #8da3df;
   outline-offset: 4px;
 }
 
