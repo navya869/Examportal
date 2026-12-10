@@ -2377,7 +2377,7 @@
 
   .exam-palette-panel {
     position: static;
-    order: -1;
+    order: 1;
   }
 
   .exam-palette {
