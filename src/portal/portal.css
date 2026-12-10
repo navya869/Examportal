@@ -22,6 +22,10 @@
   line-height: 1.65;
 }
 
+.portal-mobile-exam-start {
+  display: none;
+}
+
 .local-intent-error {
   position: fixed;
   right: 18px;
@@ -2979,6 +2983,16 @@
 
 /* Phone-first student portal usability */
 @media (max-width: 650px) {
+  .portal-mobile-exam-start {
+    display: flex;
+    width: 100%;
+    min-height: 52px !important;
+    align-items: center;
+    justify-content: center;
+    margin: -8px 0 14px;
+    font-size: 13px !important;
+  }
+
   .portal-header {
     position: sticky;
     min-height: 58px !important;

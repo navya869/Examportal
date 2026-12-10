@@ -398,6 +398,17 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
           <p className="local-privacy-note">
             No account, server or payment service is connected. Scores and answer keys are stored and calculated on this device; they are for practice, not secure assessment.
           </p>
+          {workspaceView === 'Practice' && (
+            <button
+              className="portal-mobile-exam-start portal-primary-button"
+              type="button"
+              disabled={!filteredPapers.length}
+              onClick={() => openPaper(filteredPapers[0])}
+            >
+              Start exam
+              {filteredPapers[0] ? ` · ${filteredPapers[0].title}` : ''}
+            </button>
+          )}
 
           {workspaceView === 'Dashboard' && (
             <>
@@ -648,7 +659,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                     </div>
                     {attempt?.status === 'in_progress' && <p className="portal-purchase-note">Saved attempt · timer continues while you are away.</p>}
                     <button className="portal-primary-button" type="button" onClick={() => openPaper(paper)}>
-                      {attempt?.status === 'in_progress' ? 'Resume attempt' : attempt ? 'Retake paper' : 'Start paper'}
+                      {attempt?.status === 'in_progress' ? 'Resume exam' : attempt ? 'Retake exam' : 'Start exam'}
                     </button>
                   </article>
                 )
