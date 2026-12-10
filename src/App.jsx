@@ -368,6 +368,27 @@ function ExamCatalog({ onOpenExam }) {
               <span className="exam-label">{exam.label}</span>
               <h3>{exam.title}</h3>
               <p>{exam.description}</p>
+              {exam.accessType === 'free' ? (
+                <button
+                  className="exam-mobile-start-button"
+                  type="button"
+                  aria-label={`Start exam: ${exam.title}`}
+                  onClick={() => onOpenExam(exam)}
+                >
+                  Start exam
+                  <Icon name="arrow" size={17} />
+                </button>
+              ) : (
+                <button
+                  className="exam-mobile-start-button exam-mobile-price-button"
+                  type="button"
+                  aria-label={`See price and pay for ${exam.title}`}
+                  onClick={() => onOpenExam(exam)}
+                >
+                  See price · ₹{(exam.priceMinor / 100).toFixed(0)}
+                  <Icon name="arrow" size={17} />
+                </button>
+              )}
               <div className="exam-card-footer">
                 <span><Icon name="clock" size={15} /> Self-paced format</span>
                 <button
@@ -376,7 +397,7 @@ function ExamCatalog({ onOpenExam }) {
                   aria-label={exam.accessType === 'free' ? `Start free paper: ${exam.title}` : `View price and payment: ${exam.title}`}
                   onClick={() => onOpenExam(exam)}
                 >
-                  <span>{exam.accessType === 'free' ? 'Start free paper' : 'View price'}</span>
+                  <span>{exam.accessType === 'free' ? 'Start free paper' : 'See price & pay'}</span>
                   <Icon name="arrow" size={17} />
                 </button>
               </div>

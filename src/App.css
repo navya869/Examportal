@@ -1146,6 +1146,10 @@
   transition: transform .2s ease;
 }
 
+.exam-mobile-start-button {
+  display: none;
+}
+
 .exam-card:hover .exam-arrow {
   color: #fff;
   background: #7654d9;
@@ -2194,6 +2198,30 @@
   .exam-card {
     min-height: 218px;
     padding: 16px;
+  }
+
+  .exam-mobile-start-button {
+    display: inline-flex;
+    width: fit-content;
+    min-height: 38px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 12px;
+    margin-bottom: 10px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 18px;
+    color: #fff;
+    background: #3157b7;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .exam-mobile-price-button {
+    color: #fff;
+    background: #7659c1;
   }
 
   .exam-label {

@@ -689,7 +689,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                   <p>Reference listing only. Weekly publishing and paid access are not connected.</p>
                   <div className="portal-paper-facts"><span>{formatMoney(format.priceMinor)} one-time</span><span>one attempt</span></div>
                   <button className="portal-secondary-button" type="button" onClick={() => setPurchasePrompt(format)}>
-                    View payment information
+                    See price &amp; pay
                   </button>
                 </article>
               ))}
@@ -989,6 +989,8 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
 }
 
 function LocalPaidLockDialog({ format, onClose }) {
+  const [paymentNotice, setPaymentNotice] = useState('')
+
   return (
     <div className="portal-modal-backdrop" role="presentation">
       <section className="portal-modal" role="dialog" aria-modal="true" aria-labelledby="local-paid-title">
@@ -1000,8 +1002,16 @@ function LocalPaidLockDialog({ format, onClose }) {
         <p className="portal-alert portal-alert-warning" role="status">
           This standalone version has no payment verification. Do not send money; the Pro paper cannot be unlocked here.
         </p>
+        {paymentNotice && <p className="portal-alert portal-alert-error" role="alert">{paymentNotice}</p>}
         <div className="portal-modal-actions">
-          <button className="portal-primary-button" type="button" onClick={onClose}>Continue with free practice</button>
+          <button className="portal-quiet-button" type="button" onClick={onClose}>Continue with free practice</button>
+          <button
+            className="portal-primary-button"
+            type="button"
+            onClick={() => setPaymentNotice('Payment checkout is unavailable in this offline version. No payment was collected.')}
+          >
+            Pay {formatMoney(format.priceMinor)}
+          </button>
         </div>
       </section>
     </div>
