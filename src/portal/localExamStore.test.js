@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import {
   LOCAL_BOOKMARKS_KEY,
   LOCAL_PROFILE_KEY,
+  calculateAchievements,
+  calculateExamComparison,
   calculateLocalDashboard,
+  calculateStudyStreak,
   readLocalJson,
   readLocalAttempts,
   readLocalProfile,
@@ -92,6 +95,39 @@ test('dashboard statistics are calculated only from submitted local attempts', (
   assert.equal(dashboard.highest, 75)
   assert.equal(dashboard.studySeconds, 120000)
   assert.equal(dashboard.weakest[0].subject, 'quantitative-aptitude-starter')
+})
+
+test('study streak calendar counts consecutive submitted practice days', () => {
+  const now = new Date(2026, 0, 10, 12).getTime()
+  const attempts = [
+    { status: 'submitted', submittedAt: new Date(2026, 0, 10, 10).getTime() },
+    { status: 'submitted', submittedAt: new Date(2026, 0, 9, 10).getTime() },
+    { status: 'submitted', submittedAt: new Date(2026, 0, 8, 10).getTime() },
+    { status: 'in_progress', submittedAt: new Date(2026, 0, 10, 11).getTime() },
+  ]
+  assert.equal(calculateStudyStreak(attempts, now), 3)
+  assert.equal(calculateStudyStreak([], now), 0)
+})
+
+test('exam comparison reports latest, previous and improvement scores', () => {
+  const attempts = [
+    { id: 'older', status: 'submitted', startedAt: 1000, submittedAt: 2000, result: { percentage: 60 } },
+    { id: 'latest', status: 'submitted', startedAt: 3000, submittedAt: 4000, result: { percentage: 80 } },
+  ]
+  const comparison = calculateExamComparison(attempts)
+  assert.equal(comparison.latest.id, 'latest')
+  assert.equal(comparison.previous.id, 'older')
+  assert.equal(comparison.latestScore, 80)
+  assert.equal(comparison.previousScore, 60)
+  assert.equal(comparison.improvement, 20)
+})
+
+test('achievements unlock for completed exams, goals and high scores', () => {
+  const achievements = calculateAchievements(
+    { completed: 3, highest: 85 },
+    { weeklyGoal: 3 },
+  )
+  assert.ok(achievements.every((achievement) => achievement.earned))
 })
 
 test('bookmarks round-trip and invalid JSON falls back safely', () => {

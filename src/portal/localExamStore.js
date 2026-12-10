@@ -110,6 +110,66 @@ export function calculateLocalDashboard(attempts, papers) {
   }
 }
 
+function dateKey(timestamp) {
+  const date = new Date(timestamp)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+export function calculateStudyStreak(attempts, now = Date.now()) {
+  const practiceDateKeys = new Set(
+    attempts
+      .filter((attempt) => attempt.status === 'submitted')
+      .map((attempt) => dateKey(attempt.submittedAt || attempt.startedAt)),
+  )
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  let streak = 0
+  let startOffset = practiceDateKeys.has(dateKey(today.getTime())) ? 0 : null
+  if (startOffset === null) {
+    const yesterday = new Date(today)
+    yesterday.setDate(yesterday.getDate() - 1)
+    if (practiceDateKeys.has(dateKey(yesterday.getTime()))) startOffset = 1
+  }
+  if (startOffset === null) return 0
+
+  for (let offset = startOffset; offset < 366; offset += 1) {
+    const date = new Date(today)
+    date.setDate(date.getDate() - offset)
+    if (!practiceDateKeys.has(dateKey(date.getTime()))) break
+    streak += 1
+  }
+  return streak
+}
+
+export function calculateExamComparison(attempts) {
+  const submitted = attempts
+    .filter((attempt) => attempt.status === 'submitted')
+    .sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))
+  if (submitted.length === 0) return { latest: null, previous: null, improvement: null }
+
+  const latest = submitted[0]
+  const previous = submitted[1] || null
+  const latestScore = Number(latest.result?.percentage || 0)
+  const previousScore = previous ? Number(previous.result?.percentage || 0) : null
+  return {
+    latest,
+    previous,
+    latestScore,
+    previousScore,
+    improvement: previousScore === null ? null : Math.round((latestScore - previousScore) * 10) / 10,
+  }
+}
+
+export function calculateAchievements(dashboard, studyPlan = {}) {
+  const weeklyGoal = Number(studyPlan.weeklyGoal || 0)
+  return [
+    { id: 'first-exam', name: 'First exam completed', earned: dashboard.completed >= 1 },
+    { id: 'consistent-practice', name: 'Consistent practice', earned: dashboard.completed >= 3 },
+    { id: 'study-goal', name: 'Study goal reached', earned: weeklyGoal > 0 && dashboard.completed >= weeklyGoal },
+    { id: 'high-score', name: 'High-score milestone', earned: dashboard.highest >= 80 },
+  ]
+}
+
 export function scoreLocalPaper(paper, answers) {
   let score = 0
   let maximumScore = 0

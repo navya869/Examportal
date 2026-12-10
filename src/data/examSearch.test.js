@@ -6,6 +6,8 @@ test('searches paid and free exams using catalog access data', () => {
   assert.ok(searchExams('paid').every((exam) => exam.accessType === 'paid'))
   assert.ok(searchExams('free').every((exam) => exam.accessType === 'free'))
   assert.ok(searchExams('unpaid').every((exam) => exam.accessType === 'free'))
+  assert.ok(searchExams('PAID').every((exam) => exam.accessType === 'paid'))
+  assert.ok(searchExams('FrEe').every((exam) => exam.accessType === 'free'))
 })
 
 test('searches names, subjects and categories case-insensitively', () => {

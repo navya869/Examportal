@@ -2,8 +2,8 @@
 
 :root {
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
-  color: #1d2925;
-  background: #fbfaf6;
+  color: #26374a;
+  background: #f7f8fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -11,19 +11,19 @@
   font-optical-sizing: auto;
   font-weight: 400;
 
-  --ink: #20263a;
-  --muted: #6b7282;
-  --purple: #3157b7;
-  --purple-dark: #233f91;
-  --navy: #1d2845;
-  --soft-lilac: #f3f5fa;
-  --line: #e2e6ef;
+  --ink: #26374a;
+  --muted: #66778a;
+  --purple: #4d6685;
+  --purple-dark: #354b66;
+  --navy: #26374a;
+  --soft-lilac: #edf1f5;
+  --line: #dde4ec;
   --heading: 'Manrope', 'Segoe UI', sans-serif;
-  --surface: #f8f9fc;
+  --surface: #f7f8fa;
   --surface-raised: #ffffff;
   --accent: #3157b7;
   --accent-soft: #e9eefb;
-  --accent-warm: #e19a50;
+  --accent-warm: #5f7fa3;
 }
 
 * {
@@ -78,4 +78,15 @@ button {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+:root {
+  color-scheme: light;
+  color: #26374a;
+  background: #f7f8fa;
+}
+
+body {
+  color: #26374a;
+  background: #f7f8fa;
 }

@@ -7,7 +7,10 @@ import {
   LOCAL_BOOKMARKS_KEY,
   LOCAL_RECENT_KEY,
   LOCAL_STUDY_PLAN_KEY,
+  calculateAchievements,
+  calculateExamComparison,
   calculateLocalDashboard,
+  calculateStudyStreak,
   readLocalJson,
   readLocalAttempts,
   readLocalProfile,
@@ -79,6 +82,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
   const [activityRange, setActivityRange] = useState('Weekly')
   const [rangeNow] = useState(() => Date.now())
   const [selectedCategory, setSelectedCategory] = useState('All')
+  const [paperSearch, setPaperSearch] = useState('')
   const [selectedPaper, setSelectedPaper] = useState(null)
   const [activeAttempt, setActiveAttempt] = useState(null)
   const [activeResult, setActiveResult] = useState(null)
@@ -256,12 +260,31 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
     ? paidFormats.find((format) => format.examSlug === examIntent.slug)
     : null
   const preflightPaper = selectedPaper || intentFreePaper
-  const filteredPapers = selectedCategory === 'All'
+  const categoryFilteredPapers = selectedCategory === 'All'
     ? localFreePapers
     : localFreePapers.filter((paper) => {
         const category = categories.find((item) => item.short === selectedCategory)
         return paper.examSlug === category?.freeExamSlug
       })
+  const normalizedPaperSearch = paperSearch.trim().toLowerCase()
+  const filteredPapers = normalizedPaperSearch
+    ? normalizedPaperSearch === 'paid'
+      ? []
+      : categoryFilteredPapers.filter((paper) =>
+          [paper.title, paper.examTitle, paper.description, 'free']
+            .filter(Boolean)
+            .some((text) => text.toLowerCase().includes(normalizedPaperSearch)))
+    : categoryFilteredPapers
+  const filteredPaidFormats = normalizedPaperSearch === 'free'
+    ? []
+    : normalizedPaperSearch === 'paid'
+      ? paidFormats
+      : normalizedPaperSearch
+        ? paidFormats.filter((format) =>
+            [format.title, format.category, format.label, format.description, 'paid']
+              .filter(Boolean)
+              .some((text) => text.toLowerCase().includes(normalizedPaperSearch)))
+        : paidFormats
   const attemptsByPaper = new Map()
   for (const attempt of attempts) {
     const previous = attemptsByPaper.get(attempt.paperId)
@@ -275,6 +298,31 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
   const rangedAverage = rangedSubmitted.length
     ? Math.round(rangedSubmitted.reduce((sum, attempt) => sum + Number(attempt.result?.percentage || 0), 0) / rangedSubmitted.length)
     : 0
+  const submittedAttempts = attempts
+    .filter((attempt) => attempt.status === 'submitted')
+    .sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))
+  const practiceDateKeys = new Set(submittedAttempts.map((attempt) => {
+    const date = new Date(attempt.submittedAt || attempt.startedAt)
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+  }))
+  const currentStreak = calculateStudyStreak(attempts, rangeNow)
+  const calendarDays = Array.from({ length: 28 }, (_, index) => {
+    const date = new Date(rangeNow)
+    date.setHours(0, 0, 0, 0)
+    date.setDate(date.getDate() - (27 - index))
+    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+    return {
+      date,
+      practiced: practiceDateKeys.has(key),
+    }
+  })
+  const comparison = calculateExamComparison(attempts)
+  const latestAttempt = comparison.latest
+  const previousAttempt = comparison.previous
+  const latestScore = comparison.latestScore || 0
+  const previousScore = comparison.previousScore || 0
+  const scoreImprovement = comparison.improvement
+  const achievements = calculateAchievements(dashboard, studyPlan)
 
   return (
     <div className="portal-shell local-portal">
@@ -386,6 +434,51 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                 ))}
               </section>
 
+              <section className="portal-feature-grid" aria-label="Advanced study features">
+                <article className="portal-feature-card portal-streak-card">
+                  <div className="portal-feature-heading">
+                    <div><span className="portal-overline">STUDY STREAK CALENDAR</span><h2>Practice consistency</h2></div>
+                    <strong>{currentStreak} day{currentStreak === 1 ? '' : 's'}</strong>
+                  </div>
+                  <div className="portal-streak-calendar" aria-label="Last 28 days of submitted practice">
+                    {calendarDays.map(({ date, practiced }) => (
+                      <span
+                        key={date.toISOString()}
+                        className={practiced ? 'portal-streak-day portal-streak-active' : 'portal-streak-day'}
+                        title={`${date.toLocaleDateString()}${practiced ? ' - Practice completed' : ' - No practice'}`}
+                      />
+                    ))}
+                  </div>
+                  <p>{submittedAttempts.length ? 'Completed practice is marked across the last 28 days.' : 'Submit an exam to begin your practice streak.'}</p>
+                </article>
+
+                <article className="portal-feature-card portal-comparison-card">
+                  <div className="portal-feature-heading">
+                    <div><span className="portal-overline">EXAM COMPARISON</span><h2>Latest attempt</h2></div>
+                    {scoreImprovement !== null && (
+                      <strong className={scoreImprovement >= 0 ? 'portal-improvement-positive' : 'portal-improvement-negative'}>
+                        {scoreImprovement >= 0 ? '+' : ''}{scoreImprovement}%
+                      </strong>
+                    )}
+                  </div>
+                  {latestAttempt ? (
+                    <>
+                      <div className="portal-comparison-scores">
+                        <div><span>Previous</span><strong>{previousAttempt ? `${previousScore}%` : '—'}</strong></div>
+                        <div><span>Latest</span><strong>{latestScore}%</strong></div>
+                      </div>
+                      <p>{previousAttempt
+                        ? scoreImprovement >= 0
+                          ? 'Your latest result improved compared with your previous submitted attempt.'
+                          : 'Your latest result decreased; review weak subjects and try again.'
+                        : 'Complete one more exam to compare improvement.'}</p>
+                    </>
+                  ) : (
+                    <p>Submit two exams to compare your results and improvement.</p>
+                  )}
+                </article>
+              </section>
+
               <section className="portal-panel">
                 <div className="portal-panel-heading">
                   <div><span className="portal-overline">ACTIVITY PERFORMANCE</span><h2>{activityRange} progress</h2></div>
@@ -487,7 +580,28 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
             </section>
           )}
 
-          <section className="portal-panel">
+          {workspaceView === 'Practice' && (
+            <section className="portal-panel portal-paper-search-panel">
+              <label className="portal-paper-search">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="m16 16 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+                <input
+                  type="search"
+                  value={paperSearch}
+                  onChange={(event) => setPaperSearch(event.target.value)}
+                  placeholder="Search papers or subjects · try Paid or Free"
+                  aria-label="Search paid and free practice papers"
+                />
+                {paperSearch && (
+                  <button type="button" aria-label="Clear paper search" onClick={() => setPaperSearch('')}>×</button>
+                )}
+              </label>
+            </section>
+          )}
+
+          {normalizedPaperSearch !== 'paid' && <section className="portal-panel">
             <div className="portal-panel-heading">
               <div><span className="portal-overline">FREE PRACTICE</span><h2>Choose a paper</h2></div>
               <span className="portal-count">{filteredPapers.length} papers</span>
@@ -539,17 +653,24 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                   </article>
                 )
               })}
+              {filteredPapers.length === 0 && (
+                <div className="portal-empty portal-paper-empty">
+                  <strong>No matching papers</strong>
+                  <span>Try another subject or clear the search.</span>
+                  <button type="button" className="portal-secondary-button" onClick={() => setPaperSearch('')}>Clear search</button>
+                </div>
+              )}
             </div>
-          </section>
+          </section>}
 
-          <section className="portal-panel">
+          {normalizedPaperSearch !== 'free' && <section className="portal-panel">
             <div className="portal-panel-heading">
               <div><span className="portal-overline">PRO PRICE PREVIEWS</span><h2>Paid papers are locked offline</h2></div>
-              <span className="portal-count">No checkout</span>
+              <span className="portal-count">{normalizedPaperSearch === 'paid' ? `${filteredPaidFormats.length} paid papers` : 'No checkout'}</span>
             </div>
             <p className="portal-muted">Prices are shown for reference only. Without a trusted payment service, paid exams cannot be purchased or unlocked in this version.</p>
             <div className="portal-paper-grid">
-              {paidFormats.map((format) => (
+              {filteredPaidFormats.map((format) => (
                 <article className="portal-paper-card" key={format.examSlug}>
                   <div className="portal-paper-tags"><span className="portal-tag tag-premium">PRO · LOCKED</span></div>
                   <span className="portal-paper-exam">{format.label}</span>
@@ -561,8 +682,15 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                   </button>
                 </article>
               ))}
+              {filteredPaidFormats.length === 0 && (
+                <div className="portal-empty portal-paper-empty">
+                  <strong>No matching paid papers</strong>
+                  <span>Try “paid” or search for a subject.</span>
+                  <button type="button" className="portal-secondary-button" onClick={() => setPaperSearch('')}>Clear search</button>
+                </div>
+              )}
             </div>
-          </section>
+          </section>}
 
           <section className="portal-panel">
             <div className="portal-panel-heading">
@@ -718,10 +846,21 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                   <div><span className="portal-overline">ACHIEVEMENTS</span><h2>Genuine local milestones</h2></div>
                 </div>
                 <div className="portal-achievements">
-                  <article className={dashboard.completed >= 1 ? 'achievement-earned' : ''}><span>01</span><strong>First exam completed</strong><small>{dashboard.completed >= 1 ? 'Earned' : 'Complete one submitted exam'}</small></article>
-                  <article className={dashboard.completed >= 3 ? 'achievement-earned' : ''}><span>03</span><strong>Consistent practice</strong><small>{dashboard.completed >= 3 ? 'Earned' : 'Complete three submitted exams'}</small></article>
-                  <article className={dashboard.completed >= studyPlan.weeklyGoal ? 'achievement-earned' : ''}><span>↗</span><strong>Study goal reached</strong><small>{dashboard.completed >= studyPlan.weeklyGoal ? 'Earned' : `Complete ${studyPlan.weeklyGoal} exams`}</small></article>
-                  <article className={dashboard.highest >= 80 ? 'achievement-earned' : ''}><span>80</span><strong>High-score milestone</strong><small>{dashboard.highest >= 80 ? 'Earned' : 'Score at least 80%'}</small></article>
+                  {achievements.map((achievement, index) => {
+                    const descriptions = {
+                      'first-exam': 'Complete one submitted exam',
+                      'consistent-practice': 'Complete three submitted exams',
+                      'study-goal': `Complete ${studyPlan.weeklyGoal} exams`,
+                      'high-score': 'Score at least 80%',
+                    }
+                    return (
+                      <article className={achievement.earned ? 'achievement-earned' : ''} key={achievement.id}>
+                        <span>{index === 2 ? '↗' : index === 3 ? '80' : String(index + 1).padStart(2, '0')}</span>
+                        <strong>{achievement.name}</strong>
+                        <small>{achievement.earned ? 'Earned' : descriptions[achievement.id]}</small>
+                      </article>
+                    )
+                  })}
                 </div>
               </section>
             </>

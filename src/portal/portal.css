@@ -696,6 +696,117 @@
   margin-bottom: 17px;
 }
 
+.portal-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 17px;
+}
+
+.portal-feature-card {
+  min-height: 190px;
+  padding: 18px;
+  border: 1px solid #dde4ec;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(54, 75, 102, .04);
+}
+
+.portal-feature-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+.portal-feature-heading h2 {
+  margin: 5px 0 0;
+  color: #26374a;
+  font-family: var(--heading);
+  font-size: 17px;
+}
+
+.portal-feature-heading > strong {
+  min-width: 62px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  color: #4d6685;
+  background: #edf1f5;
+  font-size: 11px;
+  text-align: center;
+}
+
+.portal-streak-calendar {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  gap: 6px;
+  margin: 9px 0 14px;
+}
+
+.portal-streak-day {
+  aspect-ratio: 1;
+  min-height: 10px;
+  border: 1px solid #dde4ec;
+  border-radius: 4px;
+  background: #f3f6f8;
+}
+
+.portal-streak-active {
+  border-color: #7186a0;
+  background: #7186a0;
+  box-shadow: 0 3px 8px rgba(77, 102, 133, .12);
+}
+
+.portal-feature-card p {
+  margin: 0;
+  color: #66778a;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.portal-comparison-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.portal-comparison-scores div {
+  display: flex;
+  min-height: 72px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid #dde4ec;
+  border-radius: 8px;
+  background: #f7f8fa;
+}
+
+.portal-comparison-scores span {
+  color: #66778a;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.portal-comparison-scores strong {
+  color: #26374a;
+  font-family: var(--heading);
+  font-size: 21px;
+}
+
+.portal-feature-heading .portal-improvement-positive {
+  color: #356757;
+  background: #e8f0ec;
+}
+
+.portal-feature-heading .portal-improvement-negative {
+  color: #a14f43;
+  background: #faece8;
+}
+
 .portal-stat-card {
   display: flex;
   min-height: 92px;
@@ -1004,6 +1115,75 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 13px;
+}
+
+.portal-paper-search {
+  position: relative;
+  display: flex;
+  height: 42px;
+  align-items: center;
+  margin: 0;
+  border: 1px solid #dde4ec;
+  border-radius: 8px;
+  color: #66778a;
+  background: #fff;
+}
+
+.portal-paper-search:focus-within {
+  border-color: #8296ad;
+  box-shadow: 0 0 0 3px rgba(77, 102, 133, .10);
+}
+
+.portal-paper-search svg {
+  width: 18px;
+  height: 18px;
+  margin-left: 12px;
+  flex: 0 0 auto;
+}
+
+.portal-paper-search input {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 42px 0 9px;
+  border: 0;
+  outline: 0;
+  color: #26374a;
+  background: transparent;
+  font: 11px 'DM Sans', 'Segoe UI', sans-serif;
+}
+
+.portal-paper-search input::placeholder {
+  color: #909dad;
+}
+
+.portal-paper-search button {
+  position: absolute;
+  right: 7px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: #66778a;
+  background: #f1f4f7;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.portal-paper-search-panel {
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.portal-paper-empty {
+  grid-column: 1 / -1;
+  min-height: 190px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 
 .portal-paper-card {
@@ -1993,6 +2173,18 @@
 }
 
 @media (max-width: 650px) {
+  .portal-feature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-feature-card {
+    min-height: 170px;
+  }
+
+  .portal-streak-calendar {
+    grid-template-columns: repeat(14, 1fr);
+  }
+
   .portal-header {
     min-height: 64px;
     flex-wrap: wrap;
@@ -2282,6 +2474,74 @@
   .admin-record-actions {
     justify-content: flex-end;
   }
+
+  @media (max-width: 700px) {
+    .portal-content {
+      width: calc(100% - 24px);
+      padding: 22px 0 40px;
+    }
+
+    .portal-page-heading {
+      margin-bottom: 14px;
+    }
+
+    .portal-page-heading h1,
+    .exam-header h1 {
+      font-size: 26px;
+    }
+
+    .local-privacy-note,
+    .portal-history-shortcuts,
+    .portal-achievements,
+    .portal-notifications,
+    .portal-local-ranking,
+    .portal-certificate-list {
+      display: none;
+    }
+
+    .portal-panel {
+      margin-bottom: 10px;
+    }
+
+    .portal-dashboard-grid,
+    .portal-activity-summary,
+    .portal-paper-grid {
+      gap: 8px;
+    }
+
+    .portal-stat-card {
+      min-height: 82px;
+    }
+
+    .portal-recommendations article {
+      min-height: 76px;
+    }
+
+    .exam-layout {
+      gap: 8px;
+    }
+
+    .exam-question-panel {
+      min-height: 0;
+    }
+
+    .exam-palette {
+      margin: 10px 0;
+    }
+
+    .exam-warning-history,
+    .exam-submit-note {
+      display: none;
+    }
+
+    .result-metrics {
+      gap: 6px;
+    }
+
+    .result-celebration {
+      margin-bottom: 10px;
+    }
+  }
 }
 
 .portal-shell {
@@ -2339,8 +2599,1431 @@
   animation: portal-logo-wiggle .55s ease;
 }
 
+/* Unified modern light-blue portal theme */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light !important;
+  color: #1f2f46 !important;
+  background: #f6f8fc !important;
+}
+
+.portal-header {
+  border-bottom-color: #dde5f0 !important;
+  background: rgba(255, 255, 255, .96) !important;
+  box-shadow: 0 4px 18px rgba(43, 69, 112, .04) !important;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2,
+.portal-feature-heading h2,
+.portal-comparison-scores strong,
+.portal-recommendations strong,
+.portal-continue-row strong,
+.portal-certificate-list strong,
+.portal-notifications strong,
+.portal-local-ranking strong,
+.result-question-top strong,
+.result-metrics article strong {
+  color: #1f2f46 !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+.portal-brand > span:last-child > span,
+.portal-overline,
+.portal-inline-button,
+.portal-switch button,
+.portal-brand > span:last-child > span,
+.portal-view-tab:hover:not(:disabled) {
+  color: #3157b7 !important;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff !important;
+  background: #3157b7 !important;
+  box-shadow: 0 8px 18px rgba(49, 87, 183, .16) !important;
+}
+
+.portal-primary-button:hover:not(:disabled),
+.portal-submit-button:hover:not(:disabled) {
+  background: #233f91 !important;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-auth-card,
+.portal-modal,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row,
+.portal-profile-summary,
+.portal-feature-card,
+.portal-comparison-scores div {
+  border-color: #dde5f0 !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  box-shadow: 0 10px 28px rgba(43, 69, 112, .06) !important;
+}
+
+.portal-secondary-button,
+.portal-quiet-button,
+.portal-view-tab,
+.admin-tab,
+.palette-number {
+  border-color: #dce4ef !important;
+  color: #3157b7 !important;
+  background: #fff !important;
+}
+
+.portal-secondary-button:hover,
+.portal-quiet-button:hover,
+.portal-view-tab:hover:not(:disabled),
+.admin-tab:hover:not(:disabled) {
+  border-color: #bcc9e8 !important;
+  color: #233f91 !important;
+  background: #f2f5fc !important;
+}
+
+.portal-page-heading p,
+.exam-header p,
+.portal-muted,
+.portal-role,
+.portal-profile-summary p,
+.portal-stat-card span,
+.exam-monitor-strip > div span,
+.exam-save-state,
+.palette-legend span,
+.exam-warning-history span,
+.portal-feature-card p,
+.portal-comparison-scores span,
+.portal-recommendations span,
+.portal-notifications small,
+.portal-achievements small,
+.result-answer-row,
+.result-answer-row b,
+.portal-paper-exam,
+.portal-paper-card > p,
+.portal-paper-facts {
+  color: #66778a !important;
+}
+
+.portal-profile-form input,
+.portal-plan-form input,
+.portal-plan-form select,
+.portal-form input,
+.portal-admin-form input,
+.portal-admin-form select,
+.portal-admin-form textarea,
+.admin-search input,
+.portal-paper-search,
+.portal-paper-search input,
+.exam-option,
+.palette-number,
+.portal-table th,
+.portal-table td {
+  border-color: #dce4ef !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+.portal-profile-form input:focus,
+.portal-plan-form input:focus,
+.portal-plan-form select:focus,
+.portal-form input:focus,
+.portal-admin-form input:focus,
+.portal-admin-form select:focus,
+.portal-admin-form textarea:focus,
+.admin-search input:focus,
+.portal-paper-search:focus-within {
+  border-color: #8096d0 !important;
+  box-shadow: 0 0 0 3px rgba(49, 87, 183, .10) !important;
+}
+
+.portal-progress-track,
+.portal-subject-bar > div,
+.portal-streak-day,
+.portal-chart-column > i {
+  background: #edf1f5 !important;
+}
+
+.portal-progress-track i,
+.portal-chart-column > span,
+.portal-streak-active,
+.palette-answered {
+  background: #7186a0 !important;
+}
+
+.exam-option:hover,
+.exam-option-selected {
+  border-color: #bcc9e8 !important;
+  background: #f2f5fc !important;
+}
+
+.exam-option input {
+  accent-color: #3157b7;
+}
+
+.exam-option-selected .exam-option-label,
+.palette-current {
+  border-color: #8096d0 !important;
+  color: #3157b7 !important;
+  outline-color: #3157b7;
+}
+
+.portal-tag.tag-free {
+  color: #3157b7 !important;
+  background: #e9eefb !important;
+}
+
+.portal-tag.tag-premium {
+  color: #3157b7 !important;
+  background: #edf1f5 !important;
+}
+
+.local-privacy-note,
+.portal-auth-note,
+.portal-exam-disclaimer,
+.result-celebration,
+.portal-alert-warning,
+.portal-alert-success,
+.portal-alert-error {
+  border: 1px solid #dde5f0 !important;
+  color: #66778a !important;
+  background: #f6f8fc !important;
+  box-shadow: none !important;
+}
+
+/* Phone-first student portal usability */
+@media (max-width: 650px) {
+  .portal-header {
+    position: sticky;
+    min-height: 58px !important;
+    padding: 7px 12px !important;
+  }
+
+  .portal-header-actions {
+    width: 100%;
+  }
+
+  .portal-view-tabs {
+    min-height: 44px;
+    width: 100% !important;
+  }
+
+  .portal-view-tab {
+    min-height: 38px !important;
+    flex: 1 0 auto;
+  }
+
+  .portal-content {
+    width: calc(100% - 20px) !important;
+  }
+
+  .portal-page-heading {
+    gap: 8px !important;
+  }
+
+  .portal-page-heading h1,
+  .exam-header h1 {
+    font-size: 25px !important;
+  }
+
+  .local-privacy-note {
+    display: none;
+  }
+
+  .portal-panel {
+    padding: 14px !important;
+  }
+
+  .portal-paper-search {
+    height: 48px !important;
+  }
+
+  .portal-paper-search button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .portal-paper-grid,
+  .portal-dashboard-grid,
+  .portal-feature-grid,
+  .portal-local-ranking,
+  .portal-achievements,
+  .portal-activity-summary {
+    grid-template-columns: 1fr !important;
+  }
+
+  .portal-paper-card {
+    min-height: 210px !important;
+  }
+
+  .portal-primary-button,
+  .portal-secondary-button,
+  .portal-quiet-button,
+  .portal-submit-button {
+    min-height: 44px !important;
+  }
+
+  .admin-tabs,
+  .portal-range-tabs {
+    min-height: 44px;
+  }
+
+  .admin-tab,
+  .portal-range-tabs button {
+    min-height: 38px;
+  }
+
+  .exam-layout {
+    grid-template-columns: 1fr !important;
+  }
+
+  .exam-option {
+    min-height: 52px;
+  }
+
+  .exam-palette {
+    grid-template-columns: repeat(5, 1fr) !important;
+  }
+
+  .palette-number {
+    width: 100% !important;
+    height: 44px !important;
+  }
+
+  .portal-modal-actions button,
+  .portal-modal-close {
+    min-height: 44px;
+  }
+}
+
+/* Modern light blue student portal */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light !important;
+  color: #1f2f46 !important;
+  background: #f6f8fc !important;
+}
+
+.portal-header {
+  border-bottom-color: #dde5f0 !important;
+  background: rgba(255, 255, 255, .96) !important;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2,
+.portal-feature-heading h2,
+.portal-comparison-scores strong {
+  color: #1f2f46 !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+.portal-brand > span:last-child > span,
+.portal-overline,
+.portal-inline-button,
+.portal-switch button {
+  color: #3157b7 !important;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-auth-card,
+.portal-modal,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row,
+.portal-feature-card,
+.portal-comparison-scores div {
+  border-color: #dde5f0 !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  box-shadow: 0 10px 28px rgba(43, 69, 112, .06) !important;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff !important;
+  background: #3157b7 !important;
+  box-shadow: 0 8px 18px rgba(49, 87, 183, .16) !important;
+}
+
+.portal-secondary-button,
+.portal-quiet-button,
+.portal-view-tab,
+.admin-tab,
+.palette-number {
+  border-color: #dce4ef !important;
+  color: #3157b7 !important;
+  background: #fff !important;
+}
+
+.portal-profile-form input,
+.portal-plan-form input,
+.portal-plan-form select,
+.portal-form input,
+.portal-admin-form input,
+.portal-admin-form select,
+.portal-admin-form textarea,
+.admin-search input,
+.portal-paper-search,
+.portal-paper-search input {
+  border-color: #dce4ef !important;
+  color: #1f2f46 !important;
+  background: #fff !important;
+  -webkit-text-fill-color: #1f2f46 !important;
+}
+
+.portal-page-heading p,
+.exam-header p,
+.portal-muted,
+.portal-role,
+.portal-profile-summary p,
+.portal-stat-card span,
+.portal-feature-card p,
+.portal-comparison-scores span {
+  color: #66778a !important;
+}
+
+/* Absolute final restored student portal */
+.portal-shell,
+.portal-shell.local-portal,
+.portal-header,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-auth-card,
+.portal-modal,
+.portal-feature-card,
+.portal-comparison-scores div,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row {
+  color-scheme: dark !important;
+  color: #f7f8ff !important;
+  background: #111a31 !important;
+  border-color: #263654 !important;
+  box-shadow: 0 14px 32px rgba(2, 7, 20, .24) !important;
+}
+
+.portal-shell,
+.portal-shell.local-portal {
+  background: #070d1d !important;
+}
+
+.portal-header {
+  background: rgba(7, 13, 29, .96) !important;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2,
+.portal-feature-heading h2,
+.portal-comparison-scores strong,
+.result-question-top strong,
+.result-metrics article strong {
+  color: #f7f8ff !important;
+  -webkit-text-fill-color: #f7f8ff !important;
+}
+
+.portal-page-heading p,
+.exam-header p,
+.portal-muted,
+.portal-role,
+.portal-profile-summary p,
+.portal-stat-card span,
+.portal-feature-card p,
+.portal-comparison-scores span {
+  color: #adb7d3 !important;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff !important;
+  background: #6476d5 !important;
+  box-shadow: 0 8px 20px rgba(55, 73, 164, .22) !important;
+}
+
+/* Restored reference-style student portal */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: dark !important;
+  color: #f7f8ff !important;
+  background: #070d1d !important;
+}
+
+.portal-header,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-auth-card,
+.portal-modal,
+.portal-feature-card,
+.portal-comparison-scores div,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row {
+  color: #f7f8ff !important;
+  border-color: #263654 !important;
+  background: #111a31 !important;
+  box-shadow: 0 14px 32px rgba(2, 7, 20, .24) !important;
+}
+
+.portal-header {
+  background: rgba(7, 13, 29, .96) !important;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2,
+.portal-feature-heading h2,
+.portal-comparison-scores strong,
+.portal-recommendations strong,
+.portal-continue-row strong,
+.portal-certificate-list strong,
+.portal-notifications strong,
+.result-question-top strong,
+.result-metrics article strong {
+  color: #f7f8ff !important;
+  -webkit-text-fill-color: #f7f8ff !important;
+}
+
+.portal-brand > span:last-child > span,
+.portal-overline,
+.portal-inline-button,
+.portal-view-tab:hover:not(:disabled),
+.portal-switch button {
+  color: #9baaf8 !important;
+}
+
+.portal-page-heading p,
+.exam-header p,
+.portal-muted,
+.portal-role,
+.portal-profile-summary p,
+.portal-stat-card span,
+.portal-feature-card p,
+.portal-comparison-scores span,
+.portal-recommendations span,
+.portal-notifications small,
+.portal-achievements small {
+  color: #adb7d3 !important;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff !important;
+  background: #6476d5 !important;
+  box-shadow: 0 8px 20px rgba(55, 73, 164, .22) !important;
+}
+
+.portal-secondary-button,
+.portal-quiet-button,
+.portal-view-tab,
+.admin-tab,
+.palette-number {
+  border-color: #263654 !important;
+  color: #c5cde1 !important;
+  background: #111a31 !important;
+}
+
+.portal-profile-form input,
+.portal-plan-form input,
+.portal-plan-form select,
+.portal-form input,
+.portal-admin-form input,
+.portal-admin-form select,
+.portal-admin-form textarea,
+.admin-search input,
+.portal-paper-search,
+.portal-paper-search input {
+  border-color: #263654 !important;
+  color: #f7f8ff !important;
+  background: #111a31 !important;
+  -webkit-text-fill-color: #f7f8ff !important;
+}
+
+/* High-contrast text and search input guard */
+.portal-shell .portal-paper-card,
+.portal-shell .portal-paper-card h3,
+.portal-shell .portal-paper-card > p,
+.portal-shell .portal-paper-exam,
+.portal-shell .portal-paper-facts,
+.portal-shell .portal-purchase-note,
+.portal-shell .portal-muted,
+.portal-shell .portal-panel-heading h2,
+.portal-shell .portal-page-heading h1,
+.portal-shell .exam-header h1,
+.portal-shell .portal-overline,
+.portal-shell .portal-count,
+.portal-shell .result-answer-row,
+.portal-shell .result-answer-row b {
+  color: #26374a !important;
+  -webkit-text-fill-color: #26374a !important;
+  opacity: 1 !important;
+}
+
+.portal-shell .portal-overline,
+.portal-shell .portal-tag.tag-premium {
+  color: #4d6685 !important;
+  -webkit-text-fill-color: #4d6685 !important;
+}
+
+.portal-shell .portal-tag.tag-free {
+  color: #356757 !important;
+  -webkit-text-fill-color: #356757 !important;
+}
+
+.portal-shell .portal-secondary-button,
+.portal-shell .portal-quiet-button,
+.portal-shell .portal-inline-button {
+  color: #354b66 !important;
+  -webkit-text-fill-color: #354b66 !important;
+  background: #fff !important;
+  opacity: 1 !important;
+}
+
+.portal-shell .portal-primary-button,
+.portal-shell .portal-submit-button,
+.portal-shell .portal-view-tab-active,
+.portal-shell .admin-tab-active {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+  background: #4d6685 !important;
+  opacity: 1 !important;
+}
+
+.portal-shell input,
+.portal-shell input[type='search'],
+.portal-shell textarea,
+.portal-shell select {
+  color: #26374a !important;
+  -webkit-text-fill-color: #26374a !important;
+  background: #fff !important;
+  opacity: 1 !important;
+  caret-color: #26374a;
+}
+
+.portal-shell input::placeholder,
+.portal-shell textarea::placeholder,
+.portal-shell .exam-search-control input::placeholder,
+.portal-shell .portal-paper-search input::placeholder {
+  color: #7d8a98 !important;
+  -webkit-text-fill-color: #7d8a98 !important;
+  opacity: 1 !important;
+}
+
+/* Permanent light-only portal UI */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light !important;
+  color: #26374a !important;
+  background: #f7f8fa !important;
+}
+
+.portal-header {
+  border-bottom-color: #dde4ec !important;
+  background: rgba(255, 255, 255, .96) !important;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2,
+.portal-recommendations strong,
+.portal-continue-row strong,
+.portal-certificate-list strong,
+.portal-notifications strong,
+.result-question-top strong,
+.result-metrics article strong {
+  color: #26374a !important;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-auth-card,
+.portal-modal,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row,
+.portal-profile-summary,
+.exam-option,
+.palette-number,
+.result-celebration {
+  border-color: #dde4ec !important;
+  color: #26374a !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff !important;
+  background: #4d6685 !important;
+  box-shadow: none !important;
+}
+
+.portal-primary-button:hover:not(:disabled),
+.portal-submit-button:hover:not(:disabled) {
+  background: #354b66 !important;
+}
+
+.portal-secondary-button,
+.portal-quiet-button {
+  border-color: #d8e0e8 !important;
+  color: #4d6685 !important;
+  background: #fff !important;
+}
+
+.portal-page-heading p,
+.exam-header p,
+.portal-muted,
+.portal-role,
+.portal-profile-summary p,
+.portal-stat-card span,
+.exam-monitor-strip > div span,
+.exam-save-state,
+.palette-legend span,
+.exam-warning-history span,
+.result-answer-row,
+.result-answer-row b,
+.admin-record strong,
+.admin-record > div:first-child > span {
+  color: #66778a !important;
+}
+
+/* Final light-theme guard: dark mode and legacy overrides are disabled */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light;
+  color: #26374a;
+  background: #f7f8fa;
+}
+
+.portal-header {
+  border-bottom-color: #dde4ec;
+  background: rgba(255, 255, 255, .96);
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2 {
+  color: #26374a;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-auth-card,
+.portal-modal,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row,
+.portal-profile-summary {
+  border-color: #dde4ec;
+  color: #26374a;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(54, 75, 102, .04);
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff;
+  background: #4d6685;
+  box-shadow: none;
+}
+
+.portal-primary-button:hover:not(:disabled),
+.portal-submit-button:hover:not(:disabled) {
+  background: #354b66;
+}
+
+.portal-secondary-button,
+.portal-quiet-button {
+  border-color: #d8e0e8;
+  color: #4d6685;
+  background: #fff;
+}
+
+.portal-secondary-button:hover,
+.portal-quiet-button:hover {
+  border-color: #b8c5d3;
+  color: #354b66;
+  background: #f2f5f8;
+}
+
+/* Slate blue + soft coral portal palette */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light;
+  color: #26374a;
+  background: #f7f8fa;
+}
+
+.portal-header {
+  border-bottom-color: #dde4ec;
+  background: rgba(255, 255, 255, .96);
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2 {
+  color: #26374a;
+}
+
+.portal-brand > span:last-child > span,
+.portal-overline,
+.portal-inline-button,
+.portal-switch button {
+  color: #5f7fa3;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff;
+  background: #4d6685;
+  box-shadow: none;
+}
+
+.portal-primary-button:hover:not(:disabled),
+.portal-submit-button:hover:not(:disabled) {
+  background: #354b66;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-auth-card,
+.portal-modal,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row {
+  border-color: #dde4ec;
+  color: #26374a;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(54, 75, 102, .04);
+}
+
+.portal-secondary-button,
+.portal-quiet-button {
+  border-color: #d8e0e8;
+  color: #4d6685;
+  background: #fff;
+}
+
+.portal-secondary-button:hover,
+.portal-quiet-button:hover {
+  border-color: #b8c5d3;
+  color: #354b66;
+  background: #f2f5f8;
+}
+
+.portal-profile-form input,
+.portal-plan-form input,
+.portal-plan-form select,
+.portal-form input,
+.portal-admin-form input,
+.portal-admin-form select,
+.portal-admin-form textarea,
+.admin-search input {
+  border: 1px solid #d8e0e8;
+  color: #26374a;
+  background: #fff;
+}
+
+.portal-profile-form input:focus,
+.portal-plan-form input:focus,
+.portal-plan-form select:focus,
+.portal-form input:focus,
+.portal-admin-form input:focus,
+.portal-admin-form select:focus,
+.portal-admin-form textarea:focus,
+.admin-search input:focus {
+  border-color: #8296ad;
+  box-shadow: 0 0 0 3px rgba(77, 102, 133, .10);
+}
+
+.portal-view-tab,
+.portal-range-tabs button,
+.admin-tab,
+.portal-role,
+.portal-muted,
+.portal-page-heading p,
+.exam-header p,
+.portal-profile-summary p,
+.portal-stat-card span,
+.exam-monitor-strip > div span,
+.exam-save-state,
+.palette-legend span,
+.exam-warning-history span {
+  color: #66778a;
+}
+
+.local-privacy-note,
+.portal-auth-note,
+.portal-exam-disclaimer,
+.result-celebration,
+.portal-alert-warning,
+.portal-alert-success,
+.portal-alert-error {
+  border: 1px solid #dde4ec;
+  color: #66778a;
+  background: #f3f6f8;
+  box-shadow: none;
+}
+
+.portal-progress-track,
+.portal-subject-bar > div {
+  background: #edf1f5;
+}
+
+.portal-progress-track i,
+.portal-chart-column > span,
+.palette-answered {
+  background: #7186a0;
+}
+
+.portal-tag.tag-free {
+  color: #4d6685;
+  background: #edf1f5;
+}
+
+.portal-tag.tag-premium {
+  color: #4d6685;
+  background: #edf1f5;
+}
+
+.exam-option {
+  border: 1px solid #dde4ec;
+  background: #fff;
+}
+
+.exam-option:hover,
+.exam-option-selected {
+  border-color: #9aa9ba;
+  background: #f4f6f8;
+}
+
+.exam-option input { accent-color: #4d6685; }
+
+.exam-option-label {
+  border: 1px solid #d8e0e8;
+  color: #66778a;
+  background: #fff;
+}
+
+.exam-option-selected .exam-option-label {
+  border-color: #9aa9ba;
+  color: #4d6685;
+}
+
+.palette-number {
+  border: 1px solid #d8e0e8;
+  color: #66778a;
+  background: #fff;
+}
+
+.palette-current { outline-color: #4d6685; }
+.palette-answered { border-color: #7186a0; color: #fff; }
+.palette-review {
+  border-color: #8296ad;
+  color: #354b66;
+  background: #edf1f5;
+}
+
+.portal-table th,
+.portal-table td,
+.result-question,
+.exam-navigation,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-continue-row,
+.portal-history-shortcuts > div {
+  border-color: #e4e8ed;
+}
+
+.result-correct,
+.status-done { color: #4d6685; }
+.result-incorrect,
+.inline-danger { color: #4d6685; }
+
+.portal-modal-backdrop {
+  background: rgba(38, 55, 74, .38);
+}
+
+/* Calm academic light theme */
+.portal-shell,
+.portal-shell.local-portal {
+  color-scheme: light;
+  color: #26384a;
+  background: #f7f5ef;
+}
+
+.portal-header {
+  border-bottom: 1px solid #dde3dc;
+  background: rgba(255, 254, 250, .96);
+  box-shadow: none;
+}
+
+.portal-brand,
+.portal-page-heading h1,
+.exam-header h1,
+.portal-panel-heading h2,
+.portal-profile-summary h2,
+.portal-stat-card strong,
+.exam-question-panel h2,
+.portal-paper-card h3,
+.portal-auth-aside h1,
+.portal-auth-card h2 {
+  color: #26384a;
+}
+
+.portal-brand > span:last-child > span,
+.portal-overline,
+.portal-inline-button,
+.portal-switch button {
+  color: #356757;
+}
+
+.portal-brand-mark,
+.portal-primary-button,
+.portal-view-tab-active,
+.admin-tab-active,
+.portal-profile-avatar,
+.achievement-earned > span,
+.portal-submit-button {
+  color: #fff;
+  background: #356757;
+  box-shadow: none;
+}
+
+.portal-primary-button:hover:not(:disabled),
+.portal-submit-button:hover:not(:disabled) {
+  background: #1f463a;
+}
+
+.portal-view-tabs,
+.portal-range-tabs,
+.portal-secondary-button,
+.portal-quiet-button,
+.portal-auth-card,
+.portal-modal,
+.portal-panel,
+.portal-stat-card,
+.portal-paper-card,
+.exam-question-panel,
+.exam-palette-panel,
+.exam-monitor-strip,
+.exam-timer,
+.result-metrics article,
+.portal-table-wrap,
+.portal-admin-form,
+.portal-profile-summary,
+.portal-profile-form,
+.portal-auth-layout,
+.portal-recommendations article,
+.portal-history-shortcuts > div,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-achievements article,
+.portal-continue-row {
+  border-color: #dde3dc;
+  color: #26384a;
+  background: #fffefa;
+  box-shadow: 0 5px 16px rgba(52, 68, 61, .035);
+}
+
+.portal-view-tab,
+.portal-range-tabs button,
+.admin-tab,
+.portal-role,
+.portal-muted,
+.portal-page-heading p,
+.exam-header p,
+.portal-profile-summary p,
+.portal-stat-card span,
+.portal-subject-bar > div,
+.portal-continue-row small,
+.portal-certificate-list span,
+.portal-notifications small,
+.portal-local-ranking span,
+.exam-monitor-strip > div span,
+.exam-option,
+.exam-meta,
+.exam-save-state,
+.palette-legend span,
+.exam-warning-history span {
+  color: #66756f;
+}
+
+.portal-secondary-button,
+.portal-quiet-button {
+  color: #356757;
+  background: #fffefa;
+}
+
+.portal-secondary-button:hover,
+.portal-quiet-button:hover {
+  border-color: #b9cabf;
+  color: #1f463a;
+  background: #f2f5f1;
+}
+
+.portal-profile-form input,
+.portal-plan-form input,
+.portal-plan-form select,
+.portal-form input,
+.portal-admin-form input,
+.portal-admin-form select,
+.portal-admin-form textarea,
+.admin-search input,
+.exam-search-control input {
+  border: 1px solid #d7dfd8;
+  color: #26384a;
+  background: #fffefa;
+}
+
+.portal-profile-form input:focus,
+.portal-plan-form input:focus,
+.portal-plan-form select:focus,
+.portal-form input:focus,
+.portal-admin-form input:focus,
+.portal-admin-form select:focus,
+.portal-admin-form textarea:focus,
+.admin-search input:focus {
+  border-color: #7e9a8d;
+  box-shadow: 0 0 0 3px rgba(53, 103, 87, .10);
+}
+
+.local-privacy-note,
+.portal-auth-note,
+.portal-exam-disclaimer,
+.result-celebration,
+.portal-alert-warning,
+.portal-alert-success,
+.portal-alert-error {
+  border: 1px solid #dde3dc;
+  color: #66756f;
+  background: #f3f5f1;
+  box-shadow: none;
+}
+
+.portal-progress-track,
+.portal-subject-bar > div,
+.portal-chart-column > i {
+  background: #e8ece7;
+}
+
+.portal-progress-track i,
+.portal-chart-column > span,
+.palette-answered {
+  background: #7da18f;
+}
+
+.portal-tag.tag-free {
+  color: #356757;
+  background: #e8f0ec;
+}
+
+.portal-tag.tag-premium {
+  color: #4d6685;
+  background: #edf1f5;
+}
+
+.portal-tag.tag-neutral,
+.portal-status.status-done {
+  color: #66756f;
+  background: #edf0ec;
+}
+
+.exam-option {
+  border: 1px solid #dde3dc;
+  background: #fffefa;
+}
+
+.exam-option:hover,
+.exam-option-selected {
+  border-color: #86a397;
+  background: #f2f5f1;
+}
+
+.exam-option input {
+  accent-color: #356757;
+}
+
+.exam-option-label {
+  border: 1px solid #d7dfd8;
+  color: #66756f;
+  background: #fffefa;
+}
+
+.exam-option-selected .exam-option-label {
+  border-color: #86a397;
+  color: #356757;
+}
+
+.palette-number {
+  border: 1px solid #d7dfd8;
+  color: #66756f;
+  background: #fffefa;
+}
+
+.palette-current {
+  outline-color: #356757;
+}
+
+.palette-answered {
+  border-color: #668b79;
+  color: #fff;
+}
+
+.palette-review {
+  border-color: #d3ae66;
+  color: #70572a;
+  background: #f7efda;
+}
+
+.palette-legend i {
+  border-color: #d7dfd8;
+}
+
+.legend-answered { border-color: #668b79 !important; background: #668b79; }
+.legend-review { border-color: #d3ae66 !important; background: #f7efda; }
+.legend-empty { background: #fffefa; }
+
+.portal-table th,
+.portal-table td,
+.result-question,
+.exam-navigation,
+.portal-panel-heading,
+.portal-certificate-list article,
+.portal-notifications article,
+.portal-local-ranking article,
+.portal-continue-row,
+.portal-history-shortcuts > div {
+  border-color: #e3e7e1;
+}
+
+.portal-table th,
+.portal-table td,
+.result-answer-row,
+.result-answer-row b,
+.result-explanation,
+.portal-form label,
+.portal-admin-form label,
+.admin-search,
+.admin-record strong,
+.admin-record > div:first-child > span {
+  color: #66756f;
+}
+
+.result-question-top strong,
+.result-metrics article strong,
+.portal-certificate-list strong,
+.portal-notifications strong,
+.portal-local-ranking strong,
+.portal-continue-row strong,
+.portal-recommendations strong,
+.admin-record strong {
+  color: #26384a;
+}
+
+.result-correct,
+.status-done {
+  color: #356757;
+}
+
+.result-incorrect,
+.inline-danger {
+  color: #a14f43;
+}
+
+.portal-modal-backdrop {
+  background: rgba(38, 56, 74, .38);
+}
+
+.portal-modal {
+  box-shadow: 0 24px 70px rgba(38, 56, 74, .18);
+}
+
 .portal-shell {
-  color-scheme: dark;
+  color-scheme: light;
   color: #f3f3fb;
   background: #15213c;
 }
@@ -2588,7 +4271,7 @@
 .exam-monitor-strip > div span { color: #c4cce1; }
 
 .portal-shell {
-  color-scheme: dark;
+  color-scheme: light;
   color: #f3f3fb;
   background: #15213c;
 }
