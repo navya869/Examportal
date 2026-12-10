@@ -8650,3 +8650,41 @@ body,
   -webkit-text-fill-color: #8794a6 !important;
 }
 
+/* Compact the homepage hero without removing its breathing room. */
+.marketing-site .hero-grid {
+  gap: 18px;
+  padding: 24px 0;
+}
+
+.marketing-site .hero-actions {
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.marketing-site .hero-footnote {
+  margin-top: 20px;
+}
+
+.marketing-site .small-study-frame {
+  max-width: 430px;
+}
+
+.marketing-site .subject-strip {
+  min-height: 52px;
+}
+
+.marketing-site .subject-list {
+  gap: clamp(12px, 2.4vw, 32px);
+}
+
+@media (max-width: 700px) {
+  .marketing-site .hero-grid {
+    gap: 18px;
+    padding: 20px 0 16px;
+  }
+
+  .marketing-site .small-study-frame {
+    max-width: 100%;
+  }
+}
+
