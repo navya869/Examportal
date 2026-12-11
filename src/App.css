@@ -6503,6 +6503,20 @@ body {
   background: #070808;
 }
 
+.marketing-site .backend-status {
+  color: #aeb8d0;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.marketing-site .backend-status-connected {
+  color: #8bd1a2;
+}
+
+.marketing-site .backend-status-unavailable {
+  color: #f0a3a3;
+}
+
 @keyframes photo-drift {
   from { transform: scale(1.03); }
   to { transform: scale(1.1); }

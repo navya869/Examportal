@@ -68,7 +68,7 @@ function newAttempt(paper, fullscreenEntered, attentionMonitoring) {
   }
 }
 
-export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }) {
+export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, student, onSignOut }) {
   const [initial] = useState(readInitialAttempts)
   const [attempts, setAttempts] = useState(initial.attempts)
   const attemptsRef = useRef(initial.attempts)
@@ -325,7 +325,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
   const achievements = calculateAchievements(dashboard, studyPlan)
 
   return (
-    <div className="portal-shell local-portal">
+    <div className={`portal-shell local-portal${workspaceView === 'Dashboard' ? ' portal-dashboard-mode' : ''}`}>
       <header className="portal-header">
         <a className="portal-brand" href="#home" onClick={(event) => { event.preventDefault(); if (!activeAttempt) onClose() }}>
           <span className="portal-brand-mark" aria-hidden="true">
@@ -339,7 +339,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
           <span>exam<span>portal</span></span>
         </a>
         <div className="portal-header-actions">
-          <span className="portal-role">Local practice · no account</span>
+          <span className="portal-role">Signed in · progress stays on this device</span>
           <nav className="portal-view-tabs" aria-label="Workspace">
             {['Practice', 'Dashboard', 'History', 'Plan', 'Updates'].map((view) => (
               <button
@@ -353,6 +353,21 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
               </button>
             ))}
           </nav>
+          <button
+            className="portal-quiet-button"
+            type="button"
+            onClick={async () => {
+              try {
+                await onSignOut()
+              } catch (error) {
+                setErrorMessage(messageFrom(error, 'Unable to sign out.'))
+              }
+            }}
+            disabled={Boolean(activeAttempt)}
+            aria-label={`Sign out ${student?.name || 'student'}`}
+          >
+            Sign out
+          </button>
           <button className="portal-quiet-button" type="button" onClick={onClose} disabled={Boolean(activeAttempt)}>
             {activeAttempt ? 'Exam in progress' : 'Back to website'}
           </button>
@@ -412,6 +427,46 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
 
           {workspaceView === 'Dashboard' && (
             <>
+              <div className="portal-dashboard-layout">
+                <aside className="portal-dashboard-sidebar" aria-label="Dashboard navigation">
+                  <div className="portal-dashboard-sidebar-brand">
+                    <span className="portal-profile-avatar">{(profile.name || 'Student').trim().charAt(0).toUpperCase()}</span>
+                    <div>
+                      <strong>{profile.name || 'Student'}</strong>
+                      <span>Student account</span>
+                    </div>
+                  </div>
+                  <nav className="portal-dashboard-side-nav">
+                    {['Practice', 'Dashboard', 'History', 'Plan', 'Updates'].map((view) => (
+                      <button
+                        type="button"
+                        key={view}
+                        className={workspaceView === view ? 'portal-dashboard-side-active' : ''}
+                        onClick={() => setWorkspaceView(view)}
+                      >
+                        <span aria-hidden="true">{view === 'Practice' ? '◫' : view === 'Dashboard' ? '▦' : view === 'History' ? '◷' : view === 'Plan' ? '✓' : '○'}</span>
+                        {view}
+                      </button>
+                    ))}
+                  </nav>
+                  <div className="portal-dashboard-side-progress">
+                    <span>Weekly goal</span>
+                    <strong>{dashboard.completed} / {studyPlan.weeklyGoal} exams</strong>
+                    <div><i style={{ width: `${Math.max(5, Math.min(100, (dashboard.completed / Math.max(1, studyPlan.weeklyGoal)) * 100))}%` }} /></div>
+                  </div>
+                </aside>
+                <div className="portal-dashboard-main">
+              <section className="portal-dashboard-welcome">
+                <div>
+                  <span className="portal-overline">STUDENT DASHBOARD</span>
+                  <h2>Good morning, {profile.name || 'Student'}!</h2>
+                  <p>Here is what is happening with your exam preparation today.</p>
+                </div>
+                <div className="portal-dashboard-welcome-actions">
+                  <button type="button" aria-label="Dashboard notifications">◌</button>
+                  <span className="portal-dashboard-mini-avatar">{(profile.name || 'Student').trim().charAt(0).toUpperCase()}</span>
+                </div>
+              </section>
               <section className="portal-panel local-dashboard-profile">
                 <div className="portal-profile-summary">
                   <span className="portal-profile-avatar">{(profile.name || 'Student').trim().charAt(0).toUpperCase()}</span>
@@ -568,6 +623,8 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled }
                   </div>
                 )}
               </section>
+                </div>
+              </div>
             </>
           )}
 

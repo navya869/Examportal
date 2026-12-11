@@ -4,6 +4,7 @@ import { navigationItems } from './data/catalog.js'
 import { getExamSuggestions, searchExams } from './data/examSearch.js'
 import { LOCAL_ATTEMPTS_KEY } from './portal/localExamStore.js'
 import { localFreePapers } from './data/localPapers.js'
+import AuthGate from './auth/AuthGate.jsx'
 
 const Portal = lazy(() => import('./portal/LocalPortal.jsx'))
 
@@ -479,6 +480,28 @@ function AboutSection() {
 }
 
 function Footer() {
+  const [backendStatus, setBackendStatus] = useState('checking')
+
+  useEffect(() => {
+    let active = true
+
+    fetch('/api/health')
+      .then((response) => {
+        if (!response.ok) throw new Error('Backend health check failed')
+        return response.json()
+      })
+      .then((health) => {
+        if (active) {
+          setBackendStatus(health.status === 'success' && health.database === 'connected' ? 'connected' : 'unavailable')
+        }
+      })
+      .catch(() => {
+        if (active) setBackendStatus('unavailable')
+      })
+
+    return () => { active = false }
+  }, [])
+
   return (
     <footer className="site-footer">
       <div className="container footer-main">
@@ -506,6 +529,9 @@ function Footer() {
       <div className="container footer-bottom">
         <span>© {currentYear} EXAM PORTAL</span>
         <span>Practice with purpose.</span>
+        <span className={`backend-status backend-status-${backendStatus}`} role="status" aria-live="polite">
+          API: {backendStatus}
+        </span>
         <a href="#home">India <span>↗</span></a>
       </div>
     </footer>
@@ -514,13 +540,47 @@ function Footer() {
 
 function App() {
   const [portalOpen, setPortalOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [student, setStudent] = useState(null)
   const [examIntent, setExamIntent] = useState(null)
+
+  function openStudentPortal(intent = null) {
+    setExamIntent(intent)
+    if (student) setPortalOpen(true)
+    else setAuthOpen(true)
+  }
+
+  function handleAuthenticated(user) {
+    setStudent(user)
+    setAuthOpen(false)
+    setPortalOpen(true)
+  }
+
+  async function signOut() {
+    const response = await fetch('/api/auth/logout', { method: 'POST' })
+    if (!response.ok) throw new Error('Unable to sign out. Please try again.')
+    setStudent(null)
+    setExamIntent(null)
+    setPortalOpen(false)
+  }
+
+  if (authOpen) {
+    return (
+      <AuthGate
+        intent={examIntent}
+        onAuthenticated={handleAuthenticated}
+        onBack={() => { setAuthOpen(false); setExamIntent(null) }}
+      />
+    )
+  }
 
   if (portalOpen) {
     return (
       <Suspense fallback={<BrandedLoader />}>
         <Portal
           examIntent={examIntent}
+          student={student}
+          onSignOut={signOut}
           onExamIntentHandled={() => setExamIntent(null)}
           onClose={() => { setPortalOpen(false); setExamIntent(null) }}
         />
@@ -529,13 +589,12 @@ function App() {
   }
 
   function openExam(exam) {
-    setExamIntent({ slug: exam.examSlug, accessType: exam.accessType, title: exam.title })
-    setPortalOpen(true)
+    openStudentPortal({ slug: exam.examSlug, accessType: exam.accessType, title: exam.title })
   }
 
   return (
     <div className="marketing-site">
-      <Header onOpenPortal={() => setPortalOpen(true)} />
+      <Header onOpenPortal={() => openStudentPortal()} />
       <main>
         <Hero />
         <ExamCatalog onOpenExam={openExam} />
