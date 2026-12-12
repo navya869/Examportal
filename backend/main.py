@@ -8,10 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from auth import router as auth_router
-from database import Base, engine
+from backend.auth import router as auth_router
+from backend.database import Base, engine
 
 logger = logging.getLogger(__name__)
+FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dist")
 
 
 @asynccontextmanager
@@ -44,11 +45,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/")
-def home():
-    return {
-        "message": "Smart Exam Portal Backend is running!"
-    }
 
 @app.get("/api/health")
 def health():
@@ -67,3 +63,7 @@ def health():
         "message": "Backend and database connected successfully",
         "database": "connected",
     }
+
+
+if os.getenv("VERCEL") == "1":
+    app.frontend("/", directory=FRONTEND_DIST)

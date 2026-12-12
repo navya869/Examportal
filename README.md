@@ -16,7 +16,7 @@ In a second terminal, install and start the FastAPI backend from the project roo
 ```powershell
 py -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-backend\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --reload --port 8000
+backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
 ```
 
 The backend uses a local SQLite database at `backend\examportal.db` by default. Student registration and sign-in use salted password hashes and an HTTP-only session cookie. To use PostgreSQL, set `DATABASE_URL` in the backend terminal before starting it:
@@ -28,6 +28,14 @@ $env:DATABASE_URL = "postgresql+psycopg://USER:PASSWORD@localhost:54321/examport
 Keep database credentials in environment variables; never commit them. Configure `COOKIE_SECURE=true` when serving over HTTPS and `FRONTEND_ORIGINS` as a comma-separated list when hosting the frontend on other origins. The Vite development server proxies `/api` requests to `http://127.0.0.1:8000`. The public landing page only shows sign-in after a student chooses an exam or opens the student portal.
 
 Run the available checks with `npm test`, `npm run lint`, and `npm run build`.
+
+## Deploy frontend and backend together on Vercel
+
+Import this repository into Vercel with the repository root as the project root. The Vercel configuration builds the Vite frontend and serves it from the FastAPI app, so the website and `/api` endpoints share one deployment and domain.
+
+Before deploying, add a PostgreSQL database and set `DATABASE_URL` in the Vercel project settings for Production and Preview. Vercel function filesystems are temporary, so the default SQLite database is only for local development and must not be used for deployed accounts. Set `COOKIE_SECURE=true` in Vercel as well; same-origin requests are allowed automatically. If you host the frontend on a separate domain, configure `FRONTEND_ORIGINS` with its exact origin.
+
+After adding these settings, deploy the repository once from Vercel. Subsequent pushes to the connected branch rebuild and deploy both parts together.
 
 ## Browser-only practice
 

@@ -12,12 +12,15 @@ from sqlalchemy import Float, ForeignKey, Integer, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from database import Base, get_db
+from backend.database import Base, get_db
 
 router = APIRouter()
 COOKIE_NAME = "examportal_session"
 SESSION_SECONDS = 60 * 60 * 24 * 7
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() in {"1", "true", "yes"}
+COOKIE_SECURE = os.getenv(
+    "COOKIE_SECURE",
+    "true" if os.getenv("VERCEL") == "1" else "false",
+).strip().lower() in {"1", "true", "yes"}
 ALLOWED_ORIGINS = {
     origin.strip()
     for origin in os.getenv(
@@ -116,7 +119,8 @@ def student_response(student: Student):
 
 def check_origin(request: Request):
     origin = request.headers.get("origin")
-    if origin and origin not in ALLOWED_ORIGINS:
+    request_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
+    if origin and origin not in ALLOWED_ORIGINS and origin != request_origin:
         raise HTTPException(status_code=403, detail="Request origin is not allowed.")
 
 
