@@ -12,7 +12,7 @@ from sqlalchemy import Float, ForeignKey, Integer, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from backend.database import Base, get_db
+from database import Base, get_db
 
 router = APIRouter()
 COOKIE_NAME = "examportal_session"
