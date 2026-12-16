@@ -160,6 +160,38 @@ export function calculateExamComparison(attempts) {
   }
 }
 
+export function selectNextPaper(papers, attempts, requestedPaper) {
+  const examPapers = papers.filter((paper) => paper.examSlug === requestedPaper.examSlug)
+  if (examPapers.length === 0) return null
+
+  const resumable = examPapers.find((paper) => (
+    paper.id === requestedPaper.id
+    && attempts.some((attempt) => attempt.paperId === paper.id && attempt.status === 'in_progress')
+  ))
+  if (resumable) return resumable
+
+  const attemptedIds = new Set(
+    attempts
+      .filter((attempt) => attempt.status === 'submitted')
+      .map((attempt) => attempt.paperId),
+  )
+  const requested = examPapers.find((paper) => paper.id === requestedPaper.id)
+  if (requested && !attemptedIds.has(requested.id)) return requested
+
+  const lastSubmitted = attempts
+    .filter((attempt) => attempt.status === 'submitted' && examPapers.some((paper) => paper.id === attempt.paperId))
+    .sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))[0]
+  const requestedIndex = Math.max(0, examPapers.findIndex((paper) => paper.id === requestedPaper.id))
+  const rotated = [
+    ...examPapers.slice(requestedIndex + 1),
+    ...examPapers.slice(0, requestedIndex + 1),
+  ]
+  const unattempted = rotated.find((paper) => !attemptedIds.has(paper.id))
+  if (unattempted) return unattempted
+
+  return rotated.find((paper) => paper.id !== lastSubmitted?.paperId) || rotated[0]
+}
+
 export function calculateAchievements(dashboard, studyPlan = {}) {
   const weeklyGoal = Number(studyPlan.weeklyGoal || 0)
   return [

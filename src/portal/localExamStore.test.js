@@ -10,6 +10,7 @@ import {
   readLocalJson,
   readLocalAttempts,
   readLocalProfile,
+  selectNextPaper,
   scoreLocalPaper,
   writeLocalAttempts,
   writeLocalJson,
@@ -120,6 +121,46 @@ test('exam comparison reports latest, previous and improvement scores', () => {
   assert.equal(comparison.latestScore, 80)
   assert.equal(comparison.previousScore, 60)
   assert.equal(comparison.improvement, 20)
+})
+
+test('paper selection rotates to a new subject paper and resumes unfinished work', () => {
+  const papers = [
+    { id: 'paper-1', examSlug: 'exam-a' },
+    { id: 'paper-2', examSlug: 'exam-a' },
+    { id: 'paper-3', examSlug: 'exam-a' },
+    { id: 'other-paper', examSlug: 'exam-b' },
+  ]
+  const attempts = [
+    { paperId: 'paper-1', status: 'submitted', submittedAt: 100 },
+    { paperId: 'paper-2', status: 'in_progress', startedAt: 200 },
+  ]
+
+  assert.equal(selectNextPaper(papers, attempts, papers[0]).id, 'paper-2')
+  assert.equal(selectNextPaper(papers, attempts, papers[1]).id, 'paper-2')
+  assert.equal(selectNextPaper(papers, attempts, papers[2]).id, 'paper-3')
+})
+
+test('paper selection avoids immediately repeating a paper after the subject bank is used', () => {
+  const papers = [
+    { id: 'paper-1', examSlug: 'exam-a' },
+    { id: 'paper-2', examSlug: 'exam-a' },
+  ]
+  const attempts = [
+    { paperId: 'paper-1', status: 'submitted', startedAt: 100, submittedAt: 150 },
+    { paperId: 'paper-2', status: 'submitted', startedAt: 200, submittedAt: 250 },
+  ]
+
+  assert.equal(selectNextPaper(papers, attempts, papers[1]).id, 'paper-1')
+})
+
+test('paper selection moves on from a submitted paper when unused papers remain', () => {
+  const papers = [
+    { id: 'paper-1', examSlug: 'exam-a' },
+    { id: 'paper-2', examSlug: 'exam-a' },
+  ]
+  const attempts = [{ paperId: 'paper-1', status: 'submitted', startedAt: 100, submittedAt: 150 }]
+
+  assert.equal(selectNextPaper(papers, attempts, papers[0]).id, 'paper-2')
 })
 
 test('achievements unlock for completed exams, goals and high scores', () => {

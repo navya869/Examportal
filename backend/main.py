@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from auth import router as auth_router
 from database import Base, engine
+from payments import router as payments_router
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ app = FastAPI(
 )
 
 app.include_router(auth_router, prefix="/api/auth", tags=["authentication"])
+app.include_router(payments_router, prefix="/api/payments", tags=["payments"])
 
 app.add_middleware(
     CORSMiddleware,

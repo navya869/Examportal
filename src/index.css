@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Montserrat:wght@400;500;600;700;800&display=swap');
 
 :root {
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
@@ -18,7 +18,7 @@
   --navy: #26374a;
   --soft-lilac: #edf1f5;
   --line: #dde4ec;
-  --heading: 'Manrope', 'Segoe UI', sans-serif;
+  --heading: 'Montserrat', 'Segoe UI', sans-serif;
   --surface: #f7f8fa;
   --surface-raised: #ffffff;
   --accent: #3157b7;
@@ -43,6 +43,15 @@ body,
 button,
 a {
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--heading) !important;
 }
 
 button,

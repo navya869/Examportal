@@ -413,7 +413,7 @@ function ExamCatalog({ onOpenExam }) {
             <button type="button" onClick={() => { setQuery(''); setActiveFilter('All Exams') }}>Reset search</button>
           </div>
         )}
-        <p className="catalog-note">Pro prices are shown for reference only. Weekly publishing and checkout are not available in this browser-only version.</p>
+        <p className="catalog-note">Pro prices are available through the secure Razorpay checkout. Sign in to purchase and unlock a paper.</p>
       </div>
     </section>
   )
@@ -426,7 +426,7 @@ function AccessSection() {
         <div className="access-intro">
           <div className="eyebrow eyebrow-light"><span className="eyebrow-line" /> SIMPLE, CLEAR ACCESS</div>
           <h2>Start where you are.<br /><span>Go as far as you want.</span></h2>
-          <p>Practice free in your browser. Pro prices are illustrative; payment and paid-paper access are not available in this version.</p>
+          <p>Practice free in your browser, or use secure Razorpay checkout to unlock a Pro paper for one-time access.</p>
           <a className="button button-light" href="#exams">Explore practice <Icon name="arrow" size={18} /></a>
           <span className="access-footnote"><Icon name="check" size={15} /> No payment needed to explore</span>
         </div>
@@ -444,11 +444,11 @@ function AccessSection() {
           <article className="access-card access-card-premium">
             <div className="access-card-head"><span className="access-icon"><Icon name="spark" size={19} /></span><span className="access-tag">PRO · PRICE PREVIEW</span></div>
             <h3>Pro paper preview</h3>
-            <div className="access-price"><strong>Under ₹100</strong><span>illustrative price</span></div>
-            <p>Indicative pricing for a future paid-paper service. Weekly publishing and checkout are not connected in this edition.</p>
+            <div className="access-price"><strong>Under ₹100</strong><span>one-time paper access</span></div>
+            <p>Unlock weekly Pro papers through secure Razorpay checkout and keep the purchase connected to your account.</p>
             <div className="access-card-rule" />
-            <div className="access-benefit"><Icon name="check" size={16} /> No payment is accepted here</div>
-            <div className="access-benefit"><Icon name="check" size={16} /> Paid papers stay locked</div>
+            <div className="access-benefit"><Icon name="check" size={16} /> Secure Razorpay checkout</div>
+            <div className="access-benefit"><Icon name="check" size={16} /> Server-verifiable purchase</div>
             <a href="#exams" className="access-card-link">View practice formats <Icon name="arrow" size={16} /></a>
           </article>
         </div>

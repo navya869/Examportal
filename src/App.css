@@ -5472,7 +5472,7 @@ body {
   --space-soft: #89958f;
   --violet: #356757;
   --cyan: #5f7fa3;
-  --heading: 'Manrope', 'Segoe UI', sans-serif;
+  --heading: 'Montserrat', 'Segoe UI', sans-serif;
   color: var(--space-text);
   background: #f7f5ef;
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
@@ -7488,7 +7488,7 @@ body {
 .marketing-site h2,
 .marketing-site h3,
 .marketing-site .brand-wordmark {
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: 'Montserrat', 'Segoe UI', sans-serif;
 }
 
 .marketing-site .site-header {
@@ -7798,7 +7798,7 @@ body {
 
 .branded-loader > strong {
   margin-top: 6px;
-  font-family: 'Manrope', 'Segoe UI', sans-serif;
+  font-family: 'Montserrat', 'Segoe UI', sans-serif;
   font-size: 13px;
   letter-spacing: 2px;
 }

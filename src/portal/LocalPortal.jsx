@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { categories, examFormats } from '../data/catalog.js'
 import { localFreePapers } from '../data/localPapers.js'
+import { createPaidPaper, paidPaperFromId } from '../data/paidPapers.js'
 import { getFacePose, isFaceTurned } from './facePose.js'
 import {
   LOCAL_ATTEMPTS_KEY,
@@ -14,6 +15,7 @@ import {
   readLocalJson,
   readLocalAttempts,
   readLocalProfile,
+  selectNextPaper,
   scoreLocalPaper,
   writeLocalAttempts,
   writeLocalProfile,
@@ -23,8 +25,30 @@ import { resultFeedback } from './resultFeedback.js'
 import './portal.css'
 
 const warningLimit = 5
-const freePaperById = new Map(localFreePapers.map((paper) => [paper.id, paper]))
+const paperById = new Map(localFreePapers.map((paper) => [paper.id, paper]))
 const paidFormats = examFormats.filter((format) => format.accessType === 'paid')
+
+function getPaperById(id) {
+  return paperById.get(id) || paidPaperFromId(id)
+}
+
+function nextPaidPaper(format, attempts) {
+  const prefix = `${format.examSlug}-variant-`
+  const matchingAttempts = attempts.filter((attempt) => (
+    typeof attempt.paperId === 'string' && attempt.paperId.startsWith(prefix)
+  ))
+  const inProgress = matchingAttempts
+    .filter((attempt) => attempt.status === 'in_progress')
+    .sort((a, b) => b.startedAt - a.startedAt)[0]
+  if (inProgress) return paidPaperFromId(inProgress.paperId)
+
+  const latestVariant = matchingAttempts.reduce((latest, attempt) => {
+    const paper = paidPaperFromId(attempt.paperId)
+    const variant = Number(paper?.id.match(/-variant-(\d+)$/)?.[1] || 0)
+    return Math.max(latest, variant)
+  }, 0)
+  return createPaidPaper(format.examSlug, latestVariant + 1)
+}
 
 function messageFrom(error, fallback) {
   return error instanceof Error ? error.message : fallback
@@ -41,6 +65,28 @@ function formatDate(value) {
 
 function formatMoney(priceMinor) {
   return `₹${(priceMinor / 100).toFixed(0)}`
+}
+
+function loadRazorpayScript() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) {
+      resolve(true)
+      return
+    }
+    const existing = document.querySelector('script[data-razorpay-checkout]')
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true), { once: true })
+      existing.addEventListener('error', () => reject(new Error('Could not load Razorpay checkout.')), { once: true })
+      return
+    }
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.dataset.razorpayCheckout = 'true'
+    script.onload = () => resolve(true)
+    script.onerror = () => reject(new Error('Could not load Razorpay checkout.'))
+    document.body.appendChild(script)
+  })
 }
 
 function readInitialAttempts() {
@@ -87,10 +133,34 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const [activeAttempt, setActiveAttempt] = useState(null)
   const [activeResult, setActiveResult] = useState(null)
   const [purchasePrompt, setPurchasePrompt] = useState(null)
+  const [purchasedExamSlugs, setPurchasedExamSlugs] = useState([])
+  const [purchasesLoaded, setPurchasesLoaded] = useState(false)
   const [stream, setStream] = useState(null)
   const streamRef = useRef(null)
   const [errorMessage, setErrorMessage] = useState('')
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/payments/purchases')
+      .then((response) => {
+        if (!response.ok) throw new Error('Could not load purchases.')
+        return response.json()
+      })
+      .then((payload) => {
+        if (active) {
+          setPurchasedExamSlugs(payload.exam_slugs || [])
+          setPurchasesLoaded(true)
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setErrorMessage(messageFrom(error, 'Could not load paid-paper access.'))
+          setPurchasesLoaded(true)
+        }
+      })
+    return () => { active = false }
+  }, [])
 
   function persistAttempts(nextAttempts) {
     attemptsRef.current = nextAttempts
@@ -127,15 +197,38 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   }
 
   function openPaper(paper) {
-    const next = [paper.id, ...recentPapers.filter((id) => id !== paper.id)].slice(0, 8)
+    const selected = paper.accessType === 'paid'
+      ? paper
+      : selectNextPaper(localFreePapers, attemptsRef.current, paper)
+    if (!selected) {
+      setErrorMessage('No paper is available for this exam.')
+      return
+    }
+    const next = [selected.id, ...recentPapers.filter((id) => id !== selected.id)].slice(0, 8)
     setRecentPapers(next)
     try {
       writeLocalJson(window.localStorage, LOCAL_RECENT_KEY, next)
     } catch (error) {
       setStorageError(messageFrom(error, 'Unable to save recent exam activity.'))
     }
-    setSelectedPaper(paper)
+    setSelectedPaper(selected)
     setErrorMessage('')
+  }
+
+  function openPaidPaper(format) {
+    if (!purchasedExamSlugs.includes(format.examSlug)) {
+      setPurchasePrompt(format)
+      return
+    }
+    const paper = nextPaidPaper(format, attemptsRef.current)
+    if (paper) openPaper(paper)
+  }
+
+  function handlePaidUnlock(examSlug) {
+    setPurchasedExamSlugs((slugs) => [...new Set([...slugs, examSlug])])
+    const format = paidFormats.find((item) => item.examSlug === examSlug)
+    if (format) setSelectedPaper(nextPaidPaper(format, attemptsRef.current))
+    setPurchasePrompt(null)
   }
 
   function saveStudyPlan(event) {
@@ -157,7 +250,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     }
     const studentName = profile.name?.trim() || 'Exam Portal Student'
     certificateWindow.document.write(`<!doctype html><html><head><title>Practice Certificate</title><style>
-      body{font-family:Georgia,serif;margin:0;display:grid;min-height:100vh;place-items:center;background:#f7f5fb;color:#24213b}
+      body{font-family:'DM Sans',sans-serif;margin:0;display:grid;min-height:100vh;place-items:center;background:#f7f5fb;color:#24213b}
       article{width:760px;max-width:calc(100vw - 60px);padding:55px;text-align:center;border:10px solid #7654d9;outline:2px solid #d9d0ef;outline-offset:-20px;background:white}
       h1{font-size:38px;margin:18px 0}h2{font-size:28px;margin:12px 0;color:#7654d9}.score{font-size:22px;font-weight:bold}.meta{margin-top:28px;font-size:13px;color:#777487}
       @media print{body{background:white}article{max-width:none}}
@@ -254,12 +347,19 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   }, [])
 
   const intentFreePaper = examIntent?.accessType === 'free'
-    ? localFreePapers.find((paper) => paper.examSlug === examIntent.slug)
+    ? selectNextPaper(
+        localFreePapers,
+        attempts,
+        localFreePapers.find((paper) => paper.examSlug === examIntent.slug) || { examSlug: examIntent.slug },
+      )
     : null
   const intentPaidFormat = examIntent?.accessType === 'paid'
     ? paidFormats.find((format) => format.examSlug === examIntent.slug)
     : null
-  const preflightPaper = selectedPaper || intentFreePaper
+  const intentPaidPaper = intentPaidFormat && purchasedExamSlugs.includes(intentPaidFormat.examSlug)
+    ? nextPaidPaper(intentPaidFormat, attempts)
+    : null
+  const preflightPaper = selectedPaper || intentFreePaper || intentPaidPaper
   const categoryFilteredPapers = selectedCategory === 'All'
     ? localFreePapers
     : localFreePapers.filter((paper) => {
@@ -290,7 +390,11 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     const previous = attemptsByPaper.get(attempt.paperId)
     if (!previous || attempt.startedAt > previous.startedAt) attemptsByPaper.set(attempt.paperId, attempt)
   }
-  const dashboard = calculateLocalDashboard(attempts, localFreePapers)
+  const dashboardPapers = [
+    ...localFreePapers,
+    ...attempts.map((attempt) => getPaperById(attempt.paperId)).filter(Boolean),
+  ]
+  const dashboard = calculateLocalDashboard(attempts, dashboardPapers)
   const rangeDays = activityRange === 'Daily' ? 1 : activityRange === 'Weekly' ? 7 : activityRange === 'Monthly' ? 30 : 365
   const rangeStart = activityRange === 'All Time' ? 0 : rangeNow - rangeDays * 24 * 60 * 60 * 1000
   const rangedAttempts = attempts.filter((attempt) => attempt.startedAt >= rangeStart)
@@ -377,7 +481,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       {activeAttempt ? (
         <LocalExamRunner
           attempt={activeAttempt}
-          paper={freePaperById.get(activeAttempt.paperId)}
+          paper={getPaperById(activeAttempt.paperId)}
           stream={stream}
           onSave={saveAttempt}
           onFinish={finishAttempt}
@@ -411,7 +515,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
             </button>
           </div>
           <p className="local-privacy-note">
-            No account, server or payment service is connected. Scores and answer keys are stored and calculated on this device; they are for practice, not secure assessment.
+            Account and paid access are server-managed. Practice answers and results stay in this browser; they are for practice, not secure assessment.
           </p>
           {workspaceView === 'Practice' && (
             <button
@@ -637,7 +741,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 <div><span className="portal-overline">CONTINUE PRACTICE</span><h2>Unfinished saved attempt</h2></div>
               </div>
               {[...attempts].filter((attempt) => attempt.status === 'in_progress').sort((a, b) => b.startedAt - a.startedAt).slice(0, 3).map((attempt) => {
-                const paper = freePaperById.get(attempt.paperId)
+                const paper = getPaperById(attempt.paperId)
                 return (
                   <button type="button" className="portal-continue-row" key={attempt.id} onClick={() => paper && openPaper(paper)}>
                     <span><strong>{paper?.title || 'Practice paper'}</strong><small>{Object.keys(attempt.answers || {}).length} answers saved</small></span>
@@ -699,7 +803,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 return (
                   <article className="portal-paper-card" key={paper.id}>
                     <div className="portal-paper-tags">
-                      <span className="portal-tag tag-free">FREE PRACTICE</span>
+                      <span className="portal-tag tag-free">FREE · EASY</span>
                       <button
                         type="button"
                         className={bookmarks.includes(paper.id) ? 'portal-bookmark portal-bookmark-active' : 'portal-bookmark'}
@@ -733,20 +837,24 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
 
           {normalizedPaperSearch !== 'free' && <section className="portal-panel">
             <div className="portal-panel-heading">
-              <div><span className="portal-overline">PRO PRICE PREVIEWS</span><h2>Paid papers are locked offline</h2></div>
-              <span className="portal-count">{normalizedPaperSearch === 'paid' ? `${filteredPaidFormats.length} paid papers` : 'No checkout'}</span>
+              <div><span className="portal-overline">PRO PAPER ACCESS</span><h2>Purchase a paid paper</h2></div>
+              <span className="portal-count">{normalizedPaperSearch === 'paid' ? `${filteredPaidFormats.length} paid papers` : 'Razorpay checkout'}</span>
             </div>
-            <p className="portal-muted">Prices are shown for reference only. Without a trusted payment service, paid exams cannot be purchased or unlocked in this version.</p>
+            <p className="portal-muted">Sign in and complete Razorpay checkout to unlock paid paper access for your account.</p>
             <div className="portal-paper-grid">
               {filteredPaidFormats.map((format) => (
                 <article className="portal-paper-card" key={format.examSlug}>
-                  <div className="portal-paper-tags"><span className="portal-tag tag-premium">PRO · LOCKED</span></div>
+                  <div className="portal-paper-tags">
+                    <span className="portal-tag tag-premium">
+                      {purchasedExamSlugs.includes(format.examSlug) ? 'PRO · UNLOCKED' : 'PRO · HARD PAPER'}
+                    </span>
+                  </div>
                   <span className="portal-paper-exam">{format.label}</span>
                   <h3>{format.title}</h3>
-                  <p>Reference listing only. Weekly publishing and paid access are not connected.</p>
-                  <div className="portal-paper-facts"><span>{formatMoney(format.priceMinor)} one-time</span><span>one attempt</span></div>
-                  <button className="portal-secondary-button" type="button" onClick={() => setPurchasePrompt(format)}>
-                    See price &amp; pay
+                  <p>{purchasedExamSlugs.includes(format.examSlug) ? 'A new challenging question set is ready for each attempt.' : 'Purchase to unlock challenging, multi-step questions.'}</p>
+                  <div className="portal-paper-facts"><span>{formatMoney(format.priceMinor)} one-time</span><span>10 hard questions</span></div>
+                  <button className="portal-secondary-button" type="button" onClick={() => openPaidPaper(format)}>
+                    {purchasedExamSlugs.includes(format.examSlug) ? 'Start next hard paper' : 'See price & pay'}
                   </button>
                 </article>
               ))}
@@ -772,7 +880,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 <table className="portal-table">
                   <thead><tr><th>Paper</th><th>Status</th><th>Started</th><th>Score</th></tr></thead>
                   <tbody>{[...attempts].sort((a, b) => b.startedAt - a.startedAt).map((attempt) => {
-                    const paper = freePaperById.get(attempt.paperId)
+                    const paper = getPaperById(attempt.paperId)
                     return (
                       <tr key={attempt.id}>
                         <td>{paper?.title || 'Practice paper'}</td>
@@ -806,11 +914,11 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                     <table className="portal-table">
                       <thead><tr><th>Paper</th><th>Access</th><th>Status</th><th>Attempt date</th><th>Score</th></tr></thead>
                       <tbody>{[...attempts].sort((a, b) => b.startedAt - a.startedAt).map((attempt) => {
-                        const paper = freePaperById.get(attempt.paperId)
+                        const paper = getPaperById(attempt.paperId)
                         return (
                           <tr key={attempt.id}>
                             <td>{paper?.title || 'Practice paper'}</td>
-                            <td>Free</td>
+                            <td>{paper?.accessType === 'paid' ? 'Pro' : 'Free'}</td>
                             <td><span className={`portal-status ${attempt.status === 'submitted' ? 'status-done' : 'status-active'}`}>{attempt.status.replace('_', ' ')}</span></td>
                             <td>{formatDate(attempt.startedAt)}</td>
                             <td>{attempt.status === 'submitted'
@@ -859,7 +967,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 ) : (
                   <div className="portal-certificate-list">
                     {[...attempts].filter((attempt) => attempt.status === 'submitted' && Number(attempt.result?.percentage || 0) >= 40).sort((a, b) => b.submittedAt - a.submittedAt).map((attempt) => {
-                      const paper = freePaperById.get(attempt.paperId)
+                      const paper = getPaperById(attempt.paperId)
                       return (
                         <article key={attempt.id}>
                           <div><strong>{paper?.title || 'Practice examination'}</strong><span>{attempt.result.percentage}% · {formatDate(attempt.submittedAt)}</span></div>
@@ -979,10 +1087,25 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
         <LocalPaidLockDialog
           format={purchasePrompt}
           onClose={() => setPurchasePrompt(null)}
+          purchased={purchasedExamSlugs.includes(purchasePrompt.examSlug)}
+          student={student}
+          onPurchased={handlePaidUnlock}
         />
       )}
-      {examIntent?.accessType === 'paid' && intentPaidFormat && (
-        <LocalPaidLockDialog format={intentPaidFormat} onClose={() => onExamIntentHandled?.()} />
+      {examIntent?.accessType === 'paid' && intentPaidFormat && !purchasesLoaded && (
+        <p className="portal-alert" role="status">Checking your Pro paper access…</p>
+      )}
+      {examIntent?.accessType === 'paid' && intentPaidFormat && purchasesLoaded && !purchasedExamSlugs.includes(intentPaidFormat.examSlug) && (
+        <LocalPaidLockDialog
+          format={intentPaidFormat}
+          onClose={() => onExamIntentHandled?.()}
+          purchased={false}
+          student={student}
+          onPurchased={(examSlug) => {
+            handlePaidUnlock(examSlug)
+            onExamIntentHandled?.()
+          }}
+        />
       )}
     </div>
   )
@@ -1011,7 +1134,7 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
     <div className="portal-modal-backdrop" role="presentation">
       <section className="portal-modal" role="dialog" aria-modal="true" aria-labelledby="local-preflight-title">
         <button className="portal-modal-close" type="button" aria-label="Close exam setup" onClick={onCancel} disabled={busy}>×</button>
-        <span className="portal-overline">OFFLINE PRACTICE</span>
+        <span className="portal-overline">{paper.difficulty === 'hard' ? 'PRO · HARD QUESTIONS' : 'FREE · EASY PRACTICE'}</span>
         <h2 id="local-preflight-title">Prepare your exam</h2>
         <p className="portal-muted">{paper.title} · {paper.questions.length} questions · {Math.floor(paper.durationSeconds / 60)} minutes</p>
         <ul className="portal-checklist">
@@ -1019,7 +1142,7 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
           <li>Changing tabs or leaving fullscreen records a local warning. Five warnings submit the attempt in this running page; browser checks can be bypassed.</li>
           <li>Camera preview is optional. If enabled, video remains in this page and is not recorded or uploaded.</li>
           <li>Face-direction warnings are optional and estimate head orientation only; they do not track eye gaze or verify identity.</li>
-          <li>This offline version has no accounts, admin controls, verified payments or Pro-paper access.</li>
+          <li>Account and payment details are handled by the server; exam attempts and local practice warnings remain browser-only.</li>
         </ul>
         <label className="portal-consent">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
@@ -1037,7 +1160,7 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
         <div className="portal-modal-actions">
           <button className="portal-quiet-button" type="button" onClick={onCancel} disabled={busy}>Not now</button>
           <button className="portal-primary-button" type="button" onClick={start} disabled={!consent || busy}>
-            {busy ? 'Starting…' : 'Start free paper'}
+            {busy ? 'Starting…' : paper.accessType === 'paid' ? 'Start hard Pro paper' : 'Start free paper'}
           </button>
         </div>
       </section>
@@ -1045,29 +1168,103 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
   )
 }
 
-function LocalPaidLockDialog({ format, onClose }) {
+function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased }) {
   const [paymentNotice, setPaymentNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function startPayment() {
+    setPaymentNotice('')
+    setBusy(true)
+    try {
+      await loadRazorpayScript()
+      const orderResponse = await fetch('/api/payments/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          exam_slug: format.examSlug,
+          amount_minor: format.priceMinor,
+        }),
+      })
+      const orderPayload = await orderResponse.json()
+      if (!orderResponse.ok) throw new Error(orderPayload.detail || 'Could not start checkout.')
+      if (orderPayload.status === 'purchased') {
+        onPurchased?.(format.examSlug)
+        return
+      }
+
+      const checkout = new window.Razorpay({
+        key: orderPayload.key_id,
+        amount: orderPayload.amount,
+        currency: orderPayload.currency,
+        name: 'Exam Portal',
+        description: format.title,
+        order_id: orderPayload.order_id,
+        prefill: {
+          name: student?.name || '',
+          email: student?.email || '',
+        },
+        handler: async (response) => {
+          setBusy(true)
+          try {
+            const verifyResponse = await fetch('/api/payments/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                exam_slug: format.examSlug,
+                amount_minor: format.priceMinor,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            })
+            const verifyPayload = await verifyResponse.json()
+            if (!verifyResponse.ok) throw new Error(verifyPayload.detail || 'Payment verification failed.')
+            onPurchased?.(format.examSlug)
+          } catch (error) {
+            setPaymentNotice(messageFrom(error, 'Payment verification failed.'))
+          } finally {
+            setBusy(false)
+          }
+        },
+        modal: {
+          ondismiss: () => setBusy(false),
+        },
+        theme: { color: '#356757' },
+      })
+      checkout.on('payment.failed', (response) => {
+        setPaymentNotice(response.error?.description || 'Payment failed. Please try again.')
+        setBusy(false)
+      })
+      checkout.open()
+    } catch (error) {
+      setPaymentNotice(messageFrom(error, 'Could not start payment checkout.'))
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="portal-modal-backdrop" role="presentation">
       <section className="portal-modal" role="dialog" aria-modal="true" aria-labelledby="local-paid-title">
         <button className="portal-modal-close" type="button" aria-label="Close paid paper information" onClick={onClose}>×</button>
-        <span className="portal-overline">PRO PAPER PREVIEW · LOCKED</span>
-        <h2 id="local-paid-title">Payment is unavailable offline</h2>
+        <span className="portal-overline">{purchased ? 'PRO PAPER · PURCHASED' : 'PRO PAPER PREVIEW · LOCKED'}</span>
+        <h2 id="local-paid-title">{purchased ? 'This paper is unlocked' : 'Purchase this Pro paper'}</h2>
         <p className="portal-muted">{format.title}</p>
-        <div className="purchase-prompt-price">{formatMoney(format.priceMinor)} <span>one-time · reference price</span></div>
-        <p className="portal-alert portal-alert-warning" role="status">
-          This standalone version has no payment verification. Do not send money; the Pro paper cannot be unlocked here.
-        </p>
+        <div className="purchase-prompt-price">{formatMoney(format.priceMinor)} <span>one-time payment</span></div>
+        {!purchased && (
+          <p className="portal-alert portal-alert-warning" role="status">
+            Payment is verified securely with Razorpay before Pro access is unlocked.
+          </p>
+        )}
         {paymentNotice && <p className="portal-alert portal-alert-error" role="alert">{paymentNotice}</p>}
         <div className="portal-modal-actions">
           <button className="portal-quiet-button" type="button" onClick={onClose}>Continue with free practice</button>
           <button
             className="portal-primary-button"
             type="button"
-            onClick={() => setPaymentNotice('Payment checkout is unavailable in this offline version. No payment was collected.')}
+            onClick={startPayment}
+            disabled={busy || purchased}
           >
-            Pay {formatMoney(format.priceMinor)}
+            {purchased ? 'Unlocked' : busy ? 'Opening checkout…' : `Pay ${formatMoney(format.priceMinor)}`}
           </button>
         </div>
       </section>
