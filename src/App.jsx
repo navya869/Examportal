@@ -7,6 +7,7 @@ import { localFreePapers } from './data/localPapers.js'
 import AuthGate from './auth/AuthGate.jsx'
 
 const Portal = lazy(() => import('./portal/LocalPortal.jsx'))
+const AdminDashboard = lazy(() => import('./admin/AdminDashboard.jsx'))
 
 function BrandedLoader() {
   return (
@@ -100,7 +101,7 @@ function Brand({ light = false }) {
   )
 }
 
-function Header({ onOpenPortal }) {
+function Header({ onOpenPortal, onOpenAdminDashboard }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   return (
@@ -122,6 +123,9 @@ function Header({ onOpenPortal }) {
           ))}
           <button className="nav-cta" type="button" onClick={() => { setMenuOpen(false); onOpenPortal() }}>
             Student portal <Icon name="arrow" size={16} />
+          </button>
+          <button className="nav-cta nav-admin-cta" type="button" onClick={() => { setMenuOpen(false); onOpenAdminDashboard() }}>
+            Admin Dashboard
           </button>
         </nav>
       </div>
@@ -541,6 +545,7 @@ function Footer() {
 function App() {
   const [portalOpen, setPortalOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [adminAuthOnly, setAdminAuthOnly] = useState(false)
   const [student, setStudent] = useState(null)
   const [examIntent, setExamIntent] = useState(null)
 
@@ -550,9 +555,20 @@ function App() {
     else setAuthOpen(true)
   }
 
+  function openAdminDashboard() {
+    setExamIntent(null)
+    if (student?.role === 'admin') {
+      setPortalOpen(true)
+      return
+    }
+    setAdminAuthOnly(true)
+    setAuthOpen(true)
+  }
+
   function handleAuthenticated(user) {
     setStudent(user)
     setAuthOpen(false)
+    setAdminAuthOnly(false)
     setPortalOpen(true)
   }
 
@@ -561,6 +577,7 @@ function App() {
     if (!response.ok) throw new Error('Unable to sign out. Please try again.')
     setStudent(null)
     setExamIntent(null)
+    setAdminAuthOnly(false)
     setPortalOpen(false)
   }
 
@@ -568,16 +585,19 @@ function App() {
     return (
       <AuthGate
         intent={examIntent}
+        requiredRole={adminAuthOnly ? 'admin' : undefined}
         onAuthenticated={handleAuthenticated}
-        onBack={() => { setAuthOpen(false); setExamIntent(null) }}
+        onBack={() => { setAuthOpen(false); setAdminAuthOnly(false); setExamIntent(null) }}
       />
     )
   }
 
   if (portalOpen) {
+    const Workspace = student?.role === 'admin' ? AdminDashboard : Portal
     return (
       <Suspense fallback={<BrandedLoader />}>
-        <Portal
+        <Workspace
+          admin={student}
           examIntent={examIntent}
           student={student}
           onSignOut={signOut}
@@ -594,7 +614,10 @@ function App() {
 
   return (
     <div className="marketing-site">
-      <Header onOpenPortal={() => openStudentPortal()} />
+      <Header
+        onOpenPortal={() => openStudentPortal()}
+        onOpenAdminDashboard={openAdminDashboard}
+      />
       <main>
         <Hero />
         <ExamCatalog onOpenExam={openExam} />

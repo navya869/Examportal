@@ -8,9 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from auth import router as auth_router
+from auth import ensure_admin_account, router as auth_router
 from database import Base, engine
 from payments import router as payments_router
+from results import router as results_router
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_admin_account()
     yield
 
 
@@ -30,6 +32,7 @@ app = FastAPI(
 
 app.include_router(auth_router, prefix="/api/auth", tags=["authentication"])
 app.include_router(payments_router, prefix="/api/payments", tags=["payments"])
+app.include_router(results_router, prefix="/api", tags=["results"])
 
 app.add_middleware(
     CORSMiddleware,

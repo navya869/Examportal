@@ -97,10 +97,11 @@ function readInitialAttempts() {
   }
 }
 
-function newAttempt(paper, fullscreenEntered, attentionMonitoring) {
+function newAttempt(paper, fullscreenEntered, attentionMonitoring, studentId) {
   const startedAt = Date.now()
   return {
     id: globalThis.crypto?.randomUUID?.() || `attempt-${startedAt}-${Math.random().toString(16).slice(2)}`,
+    studentId,
     paperId: paper.id,
     status: 'in_progress',
     startedAt,
@@ -115,6 +116,7 @@ function newAttempt(paper, fullscreenEntered, attentionMonitoring) {
 }
 
 export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, student, onSignOut }) {
+  const studentId = student?.id
   const [initial] = useState(readInitialAttempts)
   const [attempts, setAttempts] = useState(initial.attempts)
   const attemptsRef = useRef(initial.attempts)
@@ -139,6 +141,75 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const streamRef = useRef(null)
   const [errorMessage, setErrorMessage] = useState('')
   const [notice, setNotice] = useState('')
+  const [submissionSyncStatus, setSubmissionSyncStatus] = useState('idle')
+  const [submissionSyncError, setSubmissionSyncError] = useState('')
+
+  const syncSubmittedAttempt = useCallback(async (attempt) => {
+    if (!studentId || String(attempt.studentId) !== String(studentId)) {
+      throw new Error('This attempt is not associated with the signed-in student.')
+    }
+    const paper = getPaperById(attempt.paperId)
+    if (!attempt.result || !attempt.submittedAt) {
+      throw new Error('This saved attempt does not contain a complete result.')
+    }
+    const questionResultById = new Map(
+      attempt.result.questionResults.map((item) => [item.questionId, item]),
+    )
+    const mistakes = (paper?.questions || []).flatMap((question) => {
+      const detail = questionResultById.get(question.id)
+      if (!detail || detail.correct) return []
+      const selected = Number.isInteger(detail.selectedIndex)
+        ? question.options[detail.selectedIndex]
+        : null
+      const correct = question.options[question.answerIndex]
+      return [{
+        question_id: question.id,
+        prompt: question.prompt,
+        selected_answer: selected ? `${selected.label}. ${selected.text}` : null,
+        correct_answer: correct ? `${correct.label}. ${correct.text}` : 'Unavailable',
+        explanation: question.explanation || null,
+      }]
+    })
+    const response = await fetch('/api/results', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        attempt_id: attempt.id,
+        paper_id: attempt.paperId,
+        paper_title: paper?.title || attempt.paperId,
+        started_at: attempt.startedAt,
+        submitted_at: attempt.submittedAt,
+        score: attempt.result.score,
+        maximum_score: attempt.result.maximumScore,
+        percentage: attempt.result.percentage,
+        accuracy: attempt.result.accuracy,
+        correct_count: attempt.result.correctCount,
+        incorrect_count: attempt.result.incorrectCount,
+        unanswered_count: attempt.result.unansweredCount,
+        mistakes,
+      }),
+    })
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}))
+      throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Could not sync this practice result.')
+    }
+  }, [studentId])
+
+  useEffect(() => {
+    let active = true
+    attemptsRef.current
+      .filter((attempt) => (
+        attempt.status === 'submitted' && String(attempt.studentId) === String(studentId)
+      ))
+      .forEach((attempt) => {
+        syncSubmittedAttempt(attempt).catch((error) => {
+          if (active) {
+            setErrorMessage(`A saved result could not be synced to the admin dashboard: ${messageFrom(error, 'request failed')}`)
+          }
+        })
+      })
+    return () => { active = false }
+  }, [studentId, syncSubmittedAttempt])
 
   useEffect(() => {
     let active = true
@@ -288,13 +359,20 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       }
 
       const savedAttempt = attemptsRef.current.find((attempt) => (
-        attempt.paperId === paper.id && attempt.status === 'in_progress'
+        attempt.paperId === paper.id
+        && attempt.status === 'in_progress'
+        && (!attempt.studentId || String(attempt.studentId) === String(studentId))
       ))
       const attempt = savedAttempt
-        ? { ...savedAttempt, fullscreenEntered, attentionMonitoring: settings.attentionMonitoring }
-        : newAttempt(paper, fullscreenEntered, settings.attentionMonitoring)
+        ? {
+          ...savedAttempt,
+          studentId,
+          fullscreenEntered,
+          attentionMonitoring: settings.attentionMonitoring,
+        }
+        : newAttempt(paper, fullscreenEntered, settings.attentionMonitoring, studentId)
 
-      if (!savedAttempt) saveAttempt(attempt)
+      if (!savedAttempt || !savedAttempt.studentId) saveAttempt(attempt)
       setStream(cameraStream)
       setSelectedPaper(null)
       setActiveResult(null)
@@ -316,7 +394,15 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       submissionReason: reason,
       result: scoreLocalPaper(paper, attempt.answers),
     }
+    setSubmissionSyncStatus('syncing')
+    setSubmissionSyncError('')
     saveAttempt(completed)
+    syncSubmittedAttempt(completed)
+      .then(() => setSubmissionSyncStatus('synced'))
+      .catch((error) => {
+        setSubmissionSyncStatus('error')
+        setSubmissionSyncError(messageFrom(error, 'Could not sync this practice result.'))
+      })
     setActiveAttempt(null)
     setActiveResult({ attempt: completed, paper })
     stream?.getTracks().forEach((track) => track.stop())
@@ -493,6 +579,18 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           attempt={activeResult.attempt}
           paper={activeResult.paper}
           attempts={attempts}
+          syncStatus={submissionSyncStatus}
+          syncError={submissionSyncError}
+          onRetrySync={() => {
+            setSubmissionSyncStatus('syncing')
+            setSubmissionSyncError('')
+            syncSubmittedAttempt(activeResult.attempt)
+              .then(() => setSubmissionSyncStatus('synced'))
+              .catch((error) => {
+                setSubmissionSyncStatus('error')
+                setSubmissionSyncError(messageFrom(error, 'Could not sync this practice result.'))
+              })
+          }}
           onBack={() => { setActiveResult(null); setNotice('') }}
         />
       ) : (
@@ -1583,7 +1681,15 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
   )
 }
 
-function LocalResultReport({ attempt, paper, attempts = [], onBack }) {
+function LocalResultReport({
+  attempt,
+  paper,
+  attempts = [],
+  syncStatus = 'idle',
+  syncError = '',
+  onRetrySync,
+  onBack,
+}) {
   const result = attempt.result
   const feedback = resultFeedback(result.percentage)
   const questionResults = new Map(result.questionResults.map((item) => [item.questionId, item]))
@@ -1606,6 +1712,14 @@ function LocalResultReport({ attempt, paper, attempts = [], onBack }) {
       <p className="portal-alert portal-alert-warning">
         This result was calculated in your browser and is not an official or tamper-resistant score.
       </p>
+      {syncStatus === 'syncing' && <p className="portal-alert" role="status">Saving this score to the admin dashboard…</p>}
+      {syncStatus === 'synced' && <p className="portal-alert portal-alert-success" role="status">Score synced to the admin dashboard.</p>}
+      {syncStatus === 'error' && (
+        <p className="portal-alert portal-alert-warning" role="alert">
+          This score remains saved on this device but could not be synced: {syncError}{' '}
+          <button type="button" className="portal-inline-button" onClick={onRetrySync}>Try again</button>
+        </p>
+      )}
       <div className="result-celebration" role="status">
         <span className="result-celebration-emoji" role="img" aria-label={feedback.title}>{feedback.emoji}</span>
         <div><strong>{feedback.title}</strong><span>{feedback.message}</span></div>

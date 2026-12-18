@@ -8730,3 +8730,32 @@ body,
   }
 }
 
+.marketing-site .nav-cta.nav-admin-cta {
+  border: 1px solid #3157b7 !important;
+  color: #3157b7 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+
+.marketing-site .nav-cta.nav-admin-cta:hover {
+  border-color: #233f91 !important;
+  color: #233f91 !important;
+  background: #f0f4fc !important;
+}
+
+@media (min-width: 701px) and (max-width: 900px) {
+  .marketing-site .main-nav {
+    gap: 12px;
+  }
+
+  .marketing-site .main-nav > a:not(.nav-cta) {
+    font-size: 11px;
+  }
+
+  .marketing-site .nav-cta {
+    padding-right: 10px;
+    padding-left: 10px;
+    font-size: 11px;
+  }
+}
+

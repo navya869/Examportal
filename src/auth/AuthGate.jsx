@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './auth.css'
 
 function responseMessage(payload, fallback) {
@@ -33,21 +33,31 @@ function EyeIcon({ visible }) {
   )
 }
 
-export default function AuthGate({ intent, onAuthenticated, onBack }) {
+export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole }) {
   const [mode, setMode] = useState('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const [registrationCode, setRegistrationCode] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [checkingSession, setCheckingSession] = useState(true)
   const [error, setError] = useState('')
+
+  const acceptUser = useCallback((user) => {
+    if (requiredRole && user?.role !== requiredRole) {
+      setError('Administrator access is limited to the configured admin account. Sign in with an admin account to continue.')
+      return
+    }
+    onAuthenticated(user)
+  }, [onAuthenticated, requiredRole])
 
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000)
 
-    fetch('/api/auth/me')
+    fetch('/api/auth/me', { signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json()
         if (!response.ok) throw new Error(responseMessage(payload, 'Could not verify your session.'))
@@ -55,18 +65,23 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
       })
       .then((user) => {
         if (!active) return
-        if (user) onAuthenticated(user)
-        else setCheckingSession(false)
+        if (user) acceptUser(user)
       })
-      .catch(() => {
+      .catch((requestError) => {
         if (active) {
-          setCheckingSession(false)
-          setError('We could not reach the account service. Check that the backend is running, then try again.')
+          setError(requestError.name === 'AbortError'
+            ? 'Session check timed out. You can still sign in.'
+            : 'We could not reach the account service. Check that the backend is running, then try again.')
         }
       })
+      .finally(() => window.clearTimeout(timeoutId))
 
-    return () => { active = false }
-  }, [onAuthenticated])
+    return () => {
+      active = false
+      controller.abort()
+      window.clearTimeout(timeoutId)
+    }
+  }, [acceptUser])
 
   async function submit(event) {
     event.preventDefault()
@@ -77,19 +92,43 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
       return
     }
 
+    const endpoint = mode === 'login'
+      ? '/api/auth/login'
+      : requiredRole === 'admin'
+        ? '/api/auth/admin-register'
+        : '/api/auth/register'
+    const body = mode === 'login'
+      ? { email, password }
+      : requiredRole === 'admin'
+        ? {
+          name,
+          email,
+          password,
+          registration_code: registrationCode,
+        }
+        : { name, email, password }
+
     setBusy(true)
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000)
     try {
-      const response = await fetch(`/api/auth/${mode === 'login' ? 'login' : 'register'}`, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'login' ? { email, password } : { name, email, password }),
+        body: JSON.stringify(body),
+        signal: controller.signal,
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(responseMessage(payload, 'We could not complete that request.'))
-      onAuthenticated(payload.user)
+      acceptUser(payload.user)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'We could not reach the account service.')
+      setError(requestError.name === 'AbortError'
+        ? 'The sign-in request timed out. Check your connection and try again.'
+        : requestError instanceof TypeError
+          ? 'We could not reach the account service. Check your connection and try again.'
+          : requestError instanceof Error ? requestError.message : 'We could not complete that request.')
     } finally {
+      window.clearTimeout(timeoutId)
       setBusy(false)
     }
   }
@@ -99,15 +138,7 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
     setError('')
     setPassword('')
     setConfirmation('')
-  }
-
-  if (checkingSession) {
-    return (
-      <main className="auth-loading" role="status" aria-live="polite">
-        <span className="auth-loading-orbit" />
-        <span>Preparing your secure sign-in…</span>
-      </main>
-    )
+    setRegistrationCode('')
   }
 
   return (
@@ -149,17 +180,27 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
             <span aria-hidden="true">←</span> Back to website
           </button>
           <div className="auth-mobile-brand"><BrandMark /></div>
-          <span className="auth-form-kicker"><span className="auth-shield">✓</span> STUDENT ACCESS</span>
-          <h2 id="auth-title">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+          <span className="auth-form-kicker"><span className="auth-shield">✓</span> {requiredRole === 'admin' ? 'ADMIN ACCESS' : 'STUDENT ACCESS'}</span>
+          <h2 id="auth-title">
+            {mode === 'login'
+              ? 'Welcome back'
+              : requiredRole === 'admin' ? 'Register administrator' : 'Create your account'}
+          </h2>
           <p className="auth-subtitle">
-            {intent?.title
+            {requiredRole === 'admin'
+              ? mode === 'login'
+                ? 'Sign in with your administrator account to view student performance.'
+                : 'Register an administrator account using the private registration code.'
+              : intent?.title
               ? <>Sign in to continue to <strong>{intent.title}</strong>.</>
               : 'Your next focused practice session is one step away.'}
           </p>
 
           <div className="auth-mode-switch" role="tablist" aria-label="Account access">
             <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'auth-mode-active' : ''} onClick={() => changeMode('login')}>Sign in</button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-mode-active' : ''} onClick={() => changeMode('register')}>Create account</button>
+            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-mode-active' : ''} onClick={() => changeMode('register')}>
+              {requiredRole === 'admin' ? 'Register' : 'Create account'}
+            </button>
           </div>
 
           {intent?.title && (
@@ -206,11 +247,13 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
                   type={passwordVisible ? 'text' : 'password'}
                   name="password"
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  minLength={mode === 'register' ? 6 : 1}
                   maxLength={128}
-                  placeholder={mode === 'register' ? 'At least 6 characters' : 'Enter your password'}
+                  placeholder={mode === 'register'
+                    ? 'At least 6 characters'
+                    : 'Enter your password'}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  minLength={mode === 'register' ? 6 : 1}
                   required
                 />
                 <button type="button" className="auth-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} onClick={() => setPasswordVisible(!passwordVisible)}>
@@ -234,20 +277,42 @@ export default function AuthGate({ intent, onAuthenticated, onBack }) {
                     required
                   />
                 </label>
-                <p className="auth-demo-note">Email verification and password recovery are not configured yet.</p>
+                {requiredRole === 'admin' ? (
+                  <label className="auth-field">
+                    <span>Administrator registration code</span>
+                    <input
+                      type="password"
+                      name="registration_code"
+                      autoComplete="off"
+                      minLength={4}
+                      maxLength={5}
+                      placeholder="4 or 5 characters"
+                      value={registrationCode}
+                      onChange={(event) => setRegistrationCode(event.target.value)}
+                      required
+                    />
+                    <small className="auth-field-hint">Ask the site owner for the private code configured on the backend.</small>
+                  </label>
+                ) : (
+                  <p className="auth-demo-note">Email verification and password recovery are not configured yet.</p>
+                )}
               </>
             )}
             {error && <p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>
-              <span>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in to your account' : 'Create student account'}</span>
+              <span>{busy ? 'Please wait…' : mode === 'login'
+                ? 'Sign in to your account'
+                : requiredRole === 'admin' ? 'Register administrator account' : 'Create student account'}</span>
               {!busy && <span aria-hidden="true">↗</span>}
             </button>
           </form>
 
           <p className="auth-switch-copy">
-            {mode === 'login' ? 'New to Exam Portal?' : 'Already have an account?'}
+            {mode === 'login'
+              ? requiredRole === 'admin' ? 'Need an admin account?' : 'New to Exam Portal?'
+              : 'Already have an account?'}
             <button type="button" onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}>
-              {mode === 'login' ? 'Create account' : 'Sign in'}
+              {mode === 'login' ? requiredRole === 'admin' ? 'Register' : 'Create account' : 'Sign in'}
             </button>
           </p>
           <p className="auth-privacy-note">

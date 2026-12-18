@@ -493,6 +493,13 @@
   font-weight: 600;
 }
 
+.auth-field-hint {
+  color: #798797;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
 .auth-field > input,
 .auth-password-wrap > input {
   width: 100%;
