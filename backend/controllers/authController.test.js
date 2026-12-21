@@ -6,7 +6,7 @@ const nodemailer = require("nodemailer");
 const ActivityEvent = require("../models/ActivityEvent");
 const StudentSession = require("../models/StudentSession");
 const User = require("../models/user");
-const { app } = require("../server");
+const app = require("../server");
 
 const userId = "507f1f77bcf86cd799439011";
 let savedUser;

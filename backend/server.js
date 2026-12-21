@@ -10,9 +10,37 @@ const studentRoutes = require("./routes/studentRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
+let databaseConnectionPromise = null;
+mongoose.connection.on("disconnected", () => {
+  databaseConnectionPromise = null;
+});
 
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
+
+async function ensureDatabaseConnection() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!databaseConnectionPromise) {
+    databaseConnectionPromise = connectDB();
+  }
+  try {
+    await databaseConnectionPromise;
+  } catch (error) {
+    databaseConnectionPromise = null;
+    throw error;
+  }
+}
+
+if (process.env.VERCEL) {
+  app.use("/api", async (req, res, next) => {
+    try {
+      await ensureDatabaseConnection();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+}
 
 app.get("/", (req, res) => {
   res.json({ success: true, message: "Exam Portal Backend is running" });
@@ -106,4 +134,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, startServer };
+module.exports = app;

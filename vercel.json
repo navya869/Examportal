@@ -7,8 +7,9 @@
     },
     "backend": {
       "root": "backend/",
-      "framework": "fastapi",
-      "entrypoint": "main:app"
+      "framework": "express",
+      "entrypoint": "server.js",
+      "runtime": "nodejs24.x"
     }
   },
   "rewrites": [

@@ -6,7 +6,7 @@ const PublishedPaper = require("../models/PublishedPaper");
 const StudentAttempt = require("../models/StudentAttempt");
 const StudentSession = require("../models/StudentSession");
 const User = require("../models/user");
-const { app } = require("../server");
+const app = require("../server");
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-only-jwt-secret";
 

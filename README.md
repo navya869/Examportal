@@ -39,7 +39,7 @@ Run frontend checks with `npm test`, `npm run lint`, and `npm run build`; run ba
 
 ## Deployment
 
-The checked-in `vercel.json` still points to a legacy FastAPI/Supabase backend and does not match the current Express/MongoDB implementation. Do not use that configuration to deploy this version. A production deployment must run the Vite frontend and Node/Express backend, configure `MONGODB_URI`, `JWT_SECRET`, and any SMTP settings in the backend environment, and route same-origin `/api` requests to Express. The Vite proxy in `vite.config.js` is for local development only.
+The Vercel configuration deploys the Vite frontend and Express backend as services and routes same-origin `/api` requests to Express. Configure `MONGODB_URI`, `JWT_SECRET`, and any SMTP settings as Vercel environment variables for the backend. The backend connects to MongoDB when handling API requests. The Vite proxy in `vite.config.js` is for local development only.
 
 ## Account-backed practice
 
