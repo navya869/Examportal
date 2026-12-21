@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { categories, examFormats } from '../data/catalog.js'
 import { localFreePapers } from '../data/localPapers.js'
 import { createPaidPaper, paidPaperFromId } from '../data/paidPapers.js'
@@ -26,10 +26,11 @@ import './portal.css'
 
 const warningLimit = 5
 const paperById = new Map(localFreePapers.map((paper) => [paper.id, paper]))
+const publishedPaperById = new Map()
 const paidFormats = examFormats.filter((format) => format.accessType === 'paid')
 
 function getPaperById(id) {
-  return paperById.get(id) || paidPaperFromId(id)
+  return publishedPaperById.get(id) || paperById.get(id) || paidPaperFromId(id)
 }
 
 function nextPaidPaper(format, attempts) {
@@ -40,14 +41,15 @@ function nextPaidPaper(format, attempts) {
   const inProgress = matchingAttempts
     .filter((attempt) => attempt.status === 'in_progress')
     .sort((a, b) => b.startedAt - a.startedAt)[0]
-  if (inProgress) return paidPaperFromId(inProgress.paperId)
+  if (inProgress) return getPaperById(inProgress.paperId)
 
   const latestVariant = matchingAttempts.reduce((latest, attempt) => {
     const paper = paidPaperFromId(attempt.paperId)
     const variant = Number(paper?.id.match(/-variant-(\d+)$/)?.[1] || 0)
     return Math.max(latest, variant)
   }, 0)
-  return createPaidPaper(format.examSlug, latestVariant + 1)
+  const nextPaper = createPaidPaper(format.examSlug, latestVariant + 1)
+  return nextPaper ? getPaperById(nextPaper.id) : null
 }
 
 function messageFrom(error, fallback) {
@@ -137,12 +139,18 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const [purchasePrompt, setPurchasePrompt] = useState(null)
   const [purchasedExamSlugs, setPurchasedExamSlugs] = useState([])
   const [purchasesLoaded, setPurchasesLoaded] = useState(false)
+  const [publishedPapers, setPublishedPapers] = useState([])
   const [stream, setStream] = useState(null)
   const streamRef = useRef(null)
   const [errorMessage, setErrorMessage] = useState('')
   const [notice, setNotice] = useState('')
   const [submissionSyncStatus, setSubmissionSyncStatus] = useState('idle')
   const [submissionSyncError, setSubmissionSyncError] = useState('')
+  const paperCatalog = useMemo(() => {
+    const catalog = new Map(localFreePapers.map((paper) => [paper.id, paper]))
+    publishedPapers.forEach((paper) => catalog.set(paper.id, paper))
+    return [...catalog.values()].filter((paper) => paper.accessType !== 'paid')
+  }, [publishedPapers])
 
   const syncSubmittedAttempt = useCallback(async (attempt) => {
     if (!studentId || String(attempt.studentId) !== String(studentId)) {
@@ -233,6 +241,26 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    fetch('/api/papers/available')
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Could not load published question papers.')
+        return payload.papers || []
+      })
+      .then((papers) => {
+        if (!active) return
+        publishedPaperById.clear()
+        papers.forEach((paper) => publishedPaperById.set(paper.id, paper))
+        setPublishedPapers(papers)
+      })
+      .catch((error) => {
+        if (active) setErrorMessage(messageFrom(error, 'Could not load published question papers.'))
+      })
+    return () => { active = false }
+  }, [])
+
   function persistAttempts(nextAttempts) {
     attemptsRef.current = nextAttempts
     setAttempts(nextAttempts)
@@ -269,8 +297,8 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
 
   function openPaper(paper) {
     const selected = paper.accessType === 'paid'
-      ? paper
-      : selectNextPaper(localFreePapers, attemptsRef.current, paper)
+      ? getPaperById(paper.id)
+      : selectNextPaper(paperCatalog, attemptsRef.current, paper)
     if (!selected) {
       setErrorMessage('No paper is available for this exam.')
       return
@@ -434,9 +462,9 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
 
   const intentFreePaper = examIntent?.accessType === 'free'
     ? selectNextPaper(
-        localFreePapers,
+      paperCatalog,
         attempts,
-        localFreePapers.find((paper) => paper.examSlug === examIntent.slug) || { examSlug: examIntent.slug },
+      paperCatalog.find((paper) => paper.examSlug === examIntent.slug) || { examSlug: examIntent.slug },
       )
     : null
   const intentPaidFormat = examIntent?.accessType === 'paid'
@@ -447,8 +475,8 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     : null
   const preflightPaper = selectedPaper || intentFreePaper || intentPaidPaper
   const categoryFilteredPapers = selectedCategory === 'All'
-    ? localFreePapers
-    : localFreePapers.filter((paper) => {
+    ? paperCatalog
+    : paperCatalog.filter((paper) => {
         const category = categories.find((item) => item.short === selectedCategory)
         return paper.examSlug === category?.freeExamSlug
       })
@@ -471,13 +499,23 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
               .filter(Boolean)
               .some((text) => text.toLowerCase().includes(normalizedPaperSearch)))
         : paidFormats
+  const filteredPublishedPaidPapers = normalizedPaperSearch === 'free'
+    ? []
+    : publishedPapers.filter((paper) => (
+        paper.accessType === 'paid'
+        && purchasedExamSlugs.includes(paper.examSlug)
+        && (!normalizedPaperSearch || normalizedPaperSearch === 'paid'
+          || [paper.title, paper.examTitle, paper.description, paper.examSlug]
+            .filter(Boolean)
+            .some((text) => text.toLowerCase().includes(normalizedPaperSearch)))
+      ))
   const attemptsByPaper = new Map()
   for (const attempt of attempts) {
     const previous = attemptsByPaper.get(attempt.paperId)
     if (!previous || attempt.startedAt > previous.startedAt) attemptsByPaper.set(attempt.paperId, attempt)
   }
   const dashboardPapers = [
-    ...localFreePapers,
+    ...paperCatalog,
     ...attempts.map((attempt) => getPaperById(attempt.paperId)).filter(Boolean),
   ]
   const dashboard = calculateLocalDashboard(attempts, dashboardPapers)
@@ -956,7 +994,17 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                   </button>
                 </article>
               ))}
-              {filteredPaidFormats.length === 0 && (
+              {filteredPublishedPaidPapers.map((paper) => (
+                <article className="portal-paper-card" key={paper.id}>
+                  <div className="portal-paper-tags"><span className="portal-tag tag-premium">PRO · PUBLISHED</span></div>
+                  <span className="portal-paper-exam">{paper.examTitle}</span>
+                  <h3>{paper.title}</h3>
+                  <p>{paper.description}</p>
+                  <div className="portal-paper-facts"><span>{paper.questions.length} questions</span><span>{Math.floor(paper.durationSeconds / 60)} min</span></div>
+                  <button className="portal-secondary-button" type="button" onClick={() => openPaper(paper)}>Start published paper</button>
+                </article>
+              ))}
+              {filteredPaidFormats.length === 0 && filteredPublishedPaidPapers.length === 0 && (
                 <div className="portal-empty portal-paper-empty">
                   <strong>No matching paid papers</strong>
                   <span>Try “paid” or search for a subject.</span>
@@ -1040,7 +1088,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                     <strong>Bookmarked exams</strong>
                     {bookmarks.length === 0
                       ? <p className="portal-muted">No saved exams yet.</p>
-                      : localFreePapers.filter((paper) => bookmarks.includes(paper.id)).map((paper) => (
+                      : paperCatalog.filter((paper) => bookmarks.includes(paper.id)).map((paper) => (
                           <button type="button" key={paper.id} onClick={() => openPaper(paper)}>{paper.title}</button>
                         ))}
                   </div>
@@ -1048,7 +1096,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                     <strong>Recently viewed</strong>
                     {recentPapers.length === 0
                       ? <p className="portal-muted">No recent exam setup opened.</p>
-                      : localFreePapers.filter((paper) => recentPapers.includes(paper.id)).sort((a, b) => recentPapers.indexOf(a.id) - recentPapers.indexOf(b.id)).map((paper) => (
+                      : paperCatalog.filter((paper) => recentPapers.includes(paper.id)).sort((a, b) => recentPapers.indexOf(a.id) - recentPapers.indexOf(b.id)).map((paper) => (
                           <button type="button" key={paper.id} onClick={() => openPaper(paper)}>{paper.title}</button>
                         ))}
                   </div>

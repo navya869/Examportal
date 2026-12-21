@@ -140,33 +140,229 @@
   margin: 26px 0 20px;
 }
 
-.admin-dashboard-metrics article {
+.admin-dashboard-metrics-secondary {
+  margin-top: 0;
+}
+
+.admin-paper-editor,
+.admin-payments-panel {
+  margin-bottom: 18px;
+}
+
+.admin-paper-form {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.admin-paper-form > label,
+.admin-paper-schedule-row > label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  color: #53647a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-paper-form select,
+.admin-paper-form input,
+.admin-paper-form textarea {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid #dfe5ef;
+  border-radius: 8px;
+  padding: 9px 11px;
+  color: #304158;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+}
+
+.admin-paper-json-field textarea {
+  min-height: 330px;
+  resize: vertical;
+  font-family: Consolas, 'Courier New', monospace;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.admin-paper-schedule-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.admin-paper-schedule-row > label {
+  flex: 1;
+}
+
+.admin-paper-success {
+  margin: 0;
+  border: 1px solid #cfe7d8;
+  border-radius: 9px;
+  padding: 10px 12px;
+  color: #26734b;
+  background: #f0faf4;
+  font-size: 11px;
+}
+
+.admin-paper-publications {
+  border-top: 1px solid #edf0f5;
+  padding: 16px 22px 20px;
+}
+
+.admin-paper-publications h3 {
+  margin: 0 0 11px;
+  color: #334860;
+  font-size: 12px;
+}
+
+.admin-paper-publications ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-paper-publications li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 10px;
+}
+
+.admin-paper-publications li strong {
+  flex: 1;
+  color: #334860;
+}
+
+.admin-paper-publications li span {
+  color: #77869a;
+}
+
+.admin-paper-publications li button {
+  border: 0;
+  color: #3157b7;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.admin-dashboard-metrics .admin-metric-card {
+  min-width: 0;
   display: grid;
   min-height: 112px;
   align-content: space-between;
   border: 1px solid #e5e9f1;
   border-radius: 14px;
   padding: 15px 18px;
+  color: inherit;
   background: #fff;
   box-shadow: 0 8px 26px rgba(37, 58, 91, .035);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
 }
 
-.admin-dashboard-metrics article > span {
+.admin-dashboard-metrics .admin-metric-card:hover,
+.admin-dashboard-metrics .admin-metric-card:focus-visible {
+  border-color: #9eafd9;
+  box-shadow: 0 9px 28px rgba(49, 87, 183, .1);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.admin-metric-card > span {
   color: #6f7d90;
   font-size: 11px;
   font-weight: 600;
 }
 
-.admin-dashboard-metrics strong {
+.admin-metric-card strong {
   color: #243650;
   font-family: var(--heading);
   font-size: 25px;
   letter-spacing: -.8px;
 }
 
-.admin-dashboard-metrics small {
+.admin-metric-card small {
   color: #9aa4b2;
   font-size: 10px;
+}
+
+.admin-details-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(25, 38, 58, .48);
+}
+
+.admin-details-dialog {
+  display: flex;
+  width: min(1120px, 100%);
+  max-height: min(85vh, 850px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e5e9f1;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(20, 33, 54, .24);
+}
+
+.admin-details-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid #edf0f5;
+  padding: 20px 22px;
+}
+
+.admin-details-heading h2 {
+  margin: 6px 0 0;
+  font-size: 18px;
+}
+
+.admin-details-heading p {
+  margin: 7px 0 0;
+  color: #77869a;
+  font-size: 11px;
+}
+
+.admin-details-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border-bottom: 1px solid #edf0f5;
+  padding: 12px 22px;
+  color: #65748a;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.admin-details-table-wrap {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.admin-details-dialog > .admin-dashboard-empty,
+.admin-details-dialog > .admin-dashboard-error {
+  margin: 20px;
+}
+
+.admin-details-dialog > .admin-pagination {
+  margin: 0;
 }
 
 .admin-dashboard-panel {
@@ -218,6 +414,34 @@
 
 .admin-dashboard-table-wrap {
   overflow-x: auto;
+}
+
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-top: 1px solid #edf0f5;
+  padding: 14px;
+  color: #748195;
+  font-size: 10px;
+}
+
+.admin-pagination button {
+  min-height: 32px;
+  border: 1px solid #dfe5ef;
+  border-radius: 8px;
+  padding: 0 11px;
+  color: #41536a;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.admin-pagination button:disabled {
+  cursor: default;
+  opacity: .5;
 }
 
 .admin-dashboard-table {
@@ -305,6 +529,23 @@
   cursor: pointer;
   font-size: 10px;
   font-weight: 700;
+}
+
+.admin-history-more {
+  min-height: 34px;
+  border: 1px solid #dfe5ef;
+  border-radius: 8px;
+  padding: 0 11px;
+  color: #3157b7;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-history-more:disabled {
+  cursor: wait;
+  opacity: .6;
 }
 
 .admin-history-list {
@@ -508,19 +749,54 @@
     gap: 8px;
   }
 
-  .admin-dashboard-metrics article {
+  .admin-dashboard-metrics .admin-metric-card {
     min-height: 104px;
     padding: 12px;
   }
 
-  .admin-dashboard-metrics strong {
+  .admin-metric-card strong {
     font-size: 22px;
+  }
+
+  .admin-details-backdrop {
+    padding: 10px;
+  }
+
+  .admin-details-dialog {
+    max-height: 92vh;
+  }
+
+  .admin-details-heading {
+    padding: 15px;
+  }
+
+  .admin-details-summary {
+    padding: 10px 15px;
   }
 
   .admin-dashboard-panel-heading {
     align-items: stretch;
     flex-direction: column;
     padding: 16px;
+  }
+
+  .admin-paper-form {
+    padding: 16px;
+  }
+
+  .admin-paper-schedule-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-paper-publications {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .admin-paper-publications li {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
   .admin-dashboard-search {

@@ -8,8 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from analytics import router as analytics_router
 from auth import ensure_admin_account, router as auth_router
 from database import Base, engine
+from papers import router as papers_router
 from payments import router as payments_router
 from results import router as results_router
 
@@ -33,6 +35,8 @@ app = FastAPI(
 app.include_router(auth_router, prefix="/api/auth", tags=["authentication"])
 app.include_router(payments_router, prefix="/api/payments", tags=["payments"])
 app.include_router(results_router, prefix="/api", tags=["results"])
+app.include_router(papers_router, prefix="/api", tags=["papers"])
+app.include_router(analytics_router, prefix="/api", tags=["analytics"])
 
 app.add_middleware(
     CORSMiddleware,

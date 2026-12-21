@@ -25,6 +25,7 @@ function BrandedLoader() {
 }
 
 const currentYear = new Date().getFullYear()
+const isAdminPath = () => window.location.pathname === '/admin' || window.location.pathname === '/admin/'
 const heroCopyVariants = [
   {
     headlineBefore: 'One platform.',
@@ -101,7 +102,7 @@ function Brand({ light = false }) {
   )
 }
 
-function Header({ onOpenPortal, onOpenAdminDashboard }) {
+function Header({ onOpenPortal }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   return (
@@ -123,9 +124,6 @@ function Header({ onOpenPortal, onOpenAdminDashboard }) {
           ))}
           <button className="nav-cta" type="button" onClick={() => { setMenuOpen(false); onOpenPortal() }}>
             Student portal <Icon name="arrow" size={16} />
-          </button>
-          <button className="nav-cta nav-admin-cta" type="button" onClick={() => { setMenuOpen(false); onOpenAdminDashboard() }}>
-            Admin Dashboard
           </button>
         </nav>
       </div>
@@ -544,10 +542,29 @@ function Footer() {
 
 function App() {
   const [portalOpen, setPortalOpen] = useState(false)
-  const [authOpen, setAuthOpen] = useState(false)
-  const [adminAuthOnly, setAdminAuthOnly] = useState(false)
+  const [adminRoute, setAdminRoute] = useState(isAdminPath)
+  const [authOpen, setAuthOpen] = useState(() => isAdminPath() || new URLSearchParams(window.location.search).has('reset_token'))
   const [student, setStudent] = useState(null)
   const [examIntent, setExamIntent] = useState(null)
+
+  useEffect(() => {
+    function syncRoute() {
+      const onAdminRoute = isAdminPath()
+      setAdminRoute(onAdminRoute)
+      setPortalOpen(false)
+      setAuthOpen(onAdminRoute || new URLSearchParams(window.location.search).has('reset_token'))
+      setExamIntent(null)
+    }
+    window.addEventListener('popstate', syncRoute)
+    return () => window.removeEventListener('popstate', syncRoute)
+  }, [])
+
+  useEffect(() => {
+    if (!adminRoute) {
+      fetch('/api/analytics/visit', { method: 'POST', keepalive: true })
+        .catch((error) => console.warn('Website visit analytics could not be recorded.', error))
+    }
+  }, [adminRoute])
 
   function openStudentPortal(intent = null) {
     setExamIntent(intent)
@@ -555,21 +572,23 @@ function App() {
     else setAuthOpen(true)
   }
 
-  function openAdminDashboard() {
-    setExamIntent(null)
-    if (student?.role === 'admin') {
-      setPortalOpen(true)
-      return
-    }
-    setAdminAuthOnly(true)
+  function navigateToAdmin() {
+    window.history.pushState({}, '', '/admin')
+    setAdminRoute(true)
+    setPortalOpen(false)
     setAuthOpen(true)
+    setExamIntent(null)
   }
 
   function handleAuthenticated(user) {
     setStudent(user)
     setAuthOpen(false)
-    setAdminAuthOnly(false)
-    setPortalOpen(true)
+    if (adminRoute || user?.role === 'admin') {
+      if (!adminRoute) navigateToAdmin()
+      else setPortalOpen(true)
+    } else {
+      setPortalOpen(true)
+    }
   }
 
   async function signOut() {
@@ -577,32 +596,59 @@ function App() {
     if (!response.ok) throw new Error('Unable to sign out. Please try again.')
     setStudent(null)
     setExamIntent(null)
-    setAdminAuthOnly(false)
     setPortalOpen(false)
+    if (adminRoute) setAuthOpen(true)
+  }
+
+  if (adminRoute && student?.role === 'admin' && portalOpen) {
+    return (
+      <Suspense fallback={<BrandedLoader />}>
+        <AdminDashboard
+          admin={student}
+          onSignOut={signOut}
+          onClose={() => {
+            window.history.pushState({}, '', '/')
+            setAdminRoute(false)
+            setPortalOpen(false)
+          }}
+        />
+      </Suspense>
+    )
   }
 
   if (authOpen) {
     return (
       <AuthGate
         intent={examIntent}
-        requiredRole={adminAuthOnly ? 'admin' : undefined}
+        requiredRole={adminRoute ? 'admin' : undefined}
         onAuthenticated={handleAuthenticated}
-        onBack={() => { setAuthOpen(false); setAdminAuthOnly(false); setExamIntent(null) }}
+        onBack={() => {
+          if (adminRoute) {
+            window.history.pushState({}, '', '/')
+            setAdminRoute(false)
+          } else if (new URLSearchParams(window.location.search).has('reset_token')) {
+            window.history.replaceState({}, '', '/')
+          }
+          setAuthOpen(false)
+          setExamIntent(null)
+        }}
       />
     )
   }
 
   if (portalOpen) {
-    const Workspace = student?.role === 'admin' ? AdminDashboard : Portal
     return (
       <Suspense fallback={<BrandedLoader />}>
-        <Workspace
-          admin={student}
+        <Portal
           examIntent={examIntent}
           student={student}
           onSignOut={signOut}
           onExamIntentHandled={() => setExamIntent(null)}
-          onClose={() => { setPortalOpen(false); setExamIntent(null) }}
+          onClose={() => {
+            setPortalOpen(false)
+            setExamIntent(null)
+            if (student?.role === 'admin') navigateToAdmin()
+          }}
         />
       </Suspense>
     )
@@ -616,7 +662,6 @@ function App() {
     <div className="marketing-site">
       <Header
         onOpenPortal={() => openStudentPortal()}
-        onOpenAdminDashboard={openAdminDashboard}
       />
       <main>
         <Hero />

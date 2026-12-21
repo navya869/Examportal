@@ -34,15 +34,16 @@ function EyeIcon({ visible }) {
 }
 
 export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole }) {
-  const [mode, setMode] = useState('login')
+  const resetToken = new URLSearchParams(window.location.search).get('reset_token') || ''
+  const [mode, setMode] = useState(resetToken ? 'reset' : 'login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
-  const [registrationCode, setRegistrationCode] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
   const acceptUser = useCallback((user) => {
     if (requiredRole && user?.role !== requiredRole) {
@@ -53,6 +54,7 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
   }, [onAuthenticated, requiredRole])
 
   useEffect(() => {
+    if (resetToken) return undefined
     let active = true
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), 8000)
@@ -81,32 +83,25 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
       controller.abort()
       window.clearTimeout(timeoutId)
     }
-  }, [acceptUser])
+  }, [acceptUser, resetToken])
 
   async function submit(event) {
     event.preventDefault()
     setError('')
+    setNotice('')
 
-    if (mode === 'register' && password !== confirmation) {
+    if (['register', 'reset'].includes(mode) && password !== confirmation) {
       setError('Those passwords do not match.')
       return
     }
 
-    const endpoint = mode === 'login'
-      ? '/api/auth/login'
-      : requiredRole === 'admin'
-        ? '/api/auth/admin-register'
-        : '/api/auth/register'
-    const body = mode === 'login'
-      ? { email, password }
-      : requiredRole === 'admin'
-        ? {
-          name,
-          email,
-          password,
-          registration_code: registrationCode,
-        }
-        : { name, email, password }
+    const requests = {
+      login: ['/api/auth/login', { email, password }],
+      register: ['/api/auth/register', { name, email, password }],
+      forgot: ['/api/auth/password-reset-requests', { email }],
+      reset: ['/api/auth/password-resets', { token: resetToken, password }],
+    }
+    const [endpoint, body] = requests[mode]
 
     setBusy(true)
     const controller = new AbortController()
@@ -120,7 +115,17 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(responseMessage(payload, 'We could not complete that request.'))
-      acceptUser(payload.user)
+      if (mode === 'login' || mode === 'register') {
+        acceptUser(payload.user)
+      } else if (mode === 'forgot') {
+        setNotice(payload.message || 'If an account exists for that email, a password reset link has been sent.')
+      } else {
+        window.history.replaceState({}, '', requiredRole === 'admin' ? '/admin' : '/')
+        setNotice('Your password has been updated. Sign in with your new password.')
+        setMode('login')
+        setPassword('')
+        setConfirmation('')
+      }
     } catch (requestError) {
       setError(requestError.name === 'AbortError'
         ? 'The sign-in request timed out. Check your connection and try again.'
@@ -136,9 +141,9 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
   function changeMode(nextMode) {
     setMode(nextMode)
     setError('')
+    setNotice('')
     setPassword('')
     setConfirmation('')
-    setRegistrationCode('')
   }
 
   return (
@@ -182,26 +187,24 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
           <div className="auth-mobile-brand"><BrandMark /></div>
           <span className="auth-form-kicker"><span className="auth-shield">✓</span> {requiredRole === 'admin' ? 'ADMIN ACCESS' : 'STUDENT ACCESS'}</span>
           <h2 id="auth-title">
-            {mode === 'login'
-              ? 'Welcome back'
-              : requiredRole === 'admin' ? 'Register administrator' : 'Create your account'}
+            {mode === 'login' ? requiredRole === 'admin' ? 'Administrator sign in' : 'Welcome back'
+              : mode === 'register' ? 'Create your account'
+                : mode === 'forgot' ? 'Reset your password' : 'Choose a new password'}
           </h2>
           <p className="auth-subtitle">
-            {requiredRole === 'admin'
-              ? mode === 'login'
-                ? 'Sign in with your administrator account to view student performance.'
-                : 'Register an administrator account using the private registration code.'
-              : intent?.title
-              ? <>Sign in to continue to <strong>{intent.title}</strong>.</>
-              : 'Your next focused practice session is one step away.'}
+            {mode === 'forgot' ? 'Enter your email and we’ll send a secure password reset link if the account exists.'
+              : mode === 'reset' ? 'Choose a new password for your account.'
+                : requiredRole === 'admin' ? 'Sign in with your administrator account to continue.'
+                  : intent?.title ? <>Sign in to continue to <strong>{intent.title}</strong>.</>
+                    : 'Your next focused practice session is one step away.'}
           </p>
 
-          <div className="auth-mode-switch" role="tablist" aria-label="Account access">
-            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'auth-mode-active' : ''} onClick={() => changeMode('login')}>Sign in</button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-mode-active' : ''} onClick={() => changeMode('register')}>
-              {requiredRole === 'admin' ? 'Register' : 'Create account'}
-            </button>
-          </div>
+          {!requiredRole && !['forgot', 'reset'].includes(mode) && (
+            <div className="auth-mode-switch" role="tablist" aria-label="Account access">
+              <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'auth-mode-active' : ''} onClick={() => changeMode('login')}>Sign in</button>
+              <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-mode-active' : ''} onClick={() => changeMode('register')}>Create account</button>
+            </div>
+          )}
 
           {intent?.title && (
             <div className="auth-exam-chip">
@@ -227,41 +230,46 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
                 />
               </label>
             )}
-            <label className="auth-field">
-              <span>Email address</span>
-              <input
-                type="email"
-                name="email"
-                autoComplete="email"
-                maxLength={254}
-                placeholder="you@example.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </label>
-            <label className="auth-field">
-              <span>Password</span>
-              <span className="auth-password-wrap">
+            {mode !== 'reset' && (
+              <label className="auth-field">
+                <span>Email address</span>
                 <input
-                  type={passwordVisible ? 'text' : 'password'}
-                  name="password"
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  maxLength={128}
-                  placeholder={mode === 'register'
-                    ? 'At least 6 characters'
-                    : 'Enter your password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  minLength={mode === 'register' ? 6 : 1}
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                   required
                 />
-                <button type="button" className="auth-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} onClick={() => setPasswordVisible(!passwordVisible)}>
-                  <EyeIcon visible={passwordVisible} />
-                </button>
-              </span>
-            </label>
-            {mode === 'register' && (
+              </label>
+            )}
+            {['login', 'register', 'reset'].includes(mode) && (
+              <label className="auth-field">
+                <span>Password</span>
+                <span className="auth-password-wrap">
+                  <input
+                    type={passwordVisible ? 'text' : 'password'}
+                    name="password"
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    maxLength={128}
+                    placeholder={mode === 'login' ? 'Enter your password' : 'At least 6 characters'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    minLength={mode === 'login' ? 1 : 6}
+                    required
+                  />
+                  <button type="button" className="auth-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} onClick={() => setPasswordVisible(!passwordVisible)}>
+                    <EyeIcon visible={passwordVisible} />
+                  </button>
+                </span>
+              </label>
+            )}
+            {mode === 'login' && (
+              <button className="auth-forgot-link" type="button" onClick={() => changeMode('forgot')}>Forgot password?</button>
+            )}
+            {['register', 'reset'].includes(mode) && (
               <>
                 <label className="auth-field">
                   <span>Confirm password</span>
@@ -277,44 +285,24 @@ export default function AuthGate({ intent, onAuthenticated, onBack, requiredRole
                     required
                   />
                 </label>
-                {requiredRole === 'admin' ? (
-                  <label className="auth-field">
-                    <span>Administrator registration code</span>
-                    <input
-                      type="password"
-                      name="registration_code"
-                      autoComplete="off"
-                      minLength={4}
-                      maxLength={5}
-                      placeholder="4 or 5 characters"
-                      value={registrationCode}
-                      onChange={(event) => setRegistrationCode(event.target.value)}
-                      required
-                    />
-                    <small className="auth-field-hint">Ask the site owner for the private code configured on the backend.</small>
-                  </label>
-                ) : (
-                  <p className="auth-demo-note">Email verification and password recovery are not configured yet.</p>
-                )}
               </>
             )}
+            {notice && <p className="auth-success" role="status">{notice}</p>}
             {error && <p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>
-              <span>{busy ? 'Please wait…' : mode === 'login'
-                ? 'Sign in to your account'
-                : requiredRole === 'admin' ? 'Register administrator account' : 'Create student account'}</span>
+              <span>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in to your account'
+                : mode === 'register' ? 'Create student account'
+                  : mode === 'forgot' ? 'Send reset link' : 'Update password'}</span>
               {!busy && <span aria-hidden="true">↗</span>}
             </button>
           </form>
 
-          <p className="auth-switch-copy">
-            {mode === 'login'
-              ? requiredRole === 'admin' ? 'Need an admin account?' : 'New to Exam Portal?'
-              : 'Already have an account?'}
-            <button type="button" onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}>
-              {mode === 'login' ? requiredRole === 'admin' ? 'Register' : 'Create account' : 'Sign in'}
-            </button>
-          </p>
+          {(mode === 'forgot' || mode === 'reset' || mode === 'register') && (
+            <p className="auth-switch-copy">
+              {mode === 'register' ? 'Already have an account?' : 'Remember your password?'}
+              <button type="button" onClick={() => changeMode('login')}>Sign in</button>
+            </p>
+          )}
           <p className="auth-privacy-note">
             <span aria-hidden="true">⌑</span>
             Passwords are stored as salted hashes. Practice progress still stays in this browser.
