@@ -2,6 +2,7 @@
 **/.env
 **/venv/
 **/venv-x64/
+**/.venv/
 __pycache__/
 *.pyc
 node_modules/

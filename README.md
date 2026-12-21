@@ -1,55 +1,55 @@
 # EXAM PORTAL
 
-A responsive examination-practice website with local free papers, timed attempts, saved answers, and detailed results.
+A responsive examination-practice website with account-backed timed attempts, saved answers, and detailed results.
 
 ## Run locally
 
-Install the frontend dependencies and start the React app:
+Install the frontend dependencies and start Vite from the repository root:
 
 ```sh
 npm install
 npm run dev
 ```
 
-In a second terminal, install and start the FastAPI backend from the project root:
+In a second terminal, install and start the Express backend:
 
 ```powershell
-py -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-backend\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --reload --port 8000
+Set-Location backend
+npm install
+# Configure backend\.env with MONGODB_URI and JWT_SECRET.
+npm run dev
 ```
 
-The backend uses a local SQLite database at `backend\examportal.db` by default. Student registration and sign-in use salted password hashes and an HTTP-only session cookie. To use PostgreSQL, set `DATABASE_URL` in the backend terminal before starting it:
+The backend reads `MONGODB_URI`, `JWT_SECRET`, and optional `PORT` from `backend\.env` (the default port is 5000). Keep credentials out of source control. The root Vite configuration proxies `/api` requests to `http://localhost:5000`.
+The Express server starts even if MongoDB is temporarily unavailable and retries the connection every 10 seconds. While disconnected, database-backed API requests return JSON `503` responses; check `http://localhost:5000/api/health` for database status.
+
+To create or promote an administrator account, run this from `backend\`:
 
 ```powershell
-$env:DATABASE_URL = "postgresql+psycopg://USER:PASSWORD@localhost:54321/examportal"
+npm run admin:create
 ```
 
-Keep database credentials in environment variables; never commit them. Configure `COOKIE_SECURE=true` when serving over HTTPS and `FRONTEND_ORIGINS` as a comma-separated list when hosting the frontend on other origins. The Vite development server proxies `/api` requests to `http://127.0.0.1:8000`. The admin sign-in and dashboard are available only at `/admin`; there is no public dashboard link or admin registration form.
+The command prompts for an email. It creates a new admin with a hidden, hashed password, or asks you to confirm promotion of an existing account while preserving its current password.
 
-Provision the administrator by configuring `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the backend environment. Both values are required, and the initial password must be at least 12 characters. `ADMIN_PASSWORD` is used when the admin account is first created; later password recovery updates the database password without resetting it on each app startup.
+Password recovery requires SMTP settings in `backend\.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `PUBLIC_BASE_URL`. For local development, set `PUBLIC_BASE_URL` to `http://127.0.0.1:5173`; production must use the trusted HTTPS site URL. Without these settings, recovery returns an unavailable response. Reset tokens are stored as hashes, expire after one hour, are single-use, and requests are limited to one email per account per minute.
 
-Password recovery requires outbound SMTP. Configure `SMTP_HOST`, `SMTP_PORT` (default `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `PUBLIC_BASE_URL` on the backend. `PUBLIC_BASE_URL` must be the trusted HTTPS website URL (for example, `https://your-domain.vercel.app`). Reset links expire after one hour, are stored as hashes, can only be used once, and revoke existing sessions. Recovery requests are limited to one email per account per minute. Configure the same variables locally and on the deployed backend.
+The admin dashboard screen is available at `/admin` for accounts with the `admin` role. The Express backend implements student performance, activity, paper editing, and metric-detail APIs. Payment reports and checkout are not implemented, so those metrics remain unavailable.
 
-Run the available checks with `npm test`, `npm run lint`, and `npm run build`.
+Run frontend checks with `npm test`, `npm run lint`, and `npm run build`; run backend checks from `backend\` with `npm test`.
 
-## Deploy frontend and backend together on Vercel
+## Deployment
 
-The root `vercel.json` groups the Vite frontend and FastAPI backend as Vercel Services in one project and routes `/api/*` to FastAPI. In Vercel, import the repository with the repository root as the project root and select the **Services** application preset. The frontend and backend build as separate services but share one project, deployment, and domain.
+The checked-in `vercel.json` still points to a legacy FastAPI/Supabase backend and does not match the current Express/MongoDB implementation. Do not use that configuration to deploy this version. A production deployment must run the Vite frontend and Node/Express backend, configure `MONGODB_URI`, `JWT_SECRET`, and any SMTP settings in the backend environment, and route same-origin `/api` requests to Express. The Vite proxy in `vite.config.js` is for local development only.
 
-Before deploying, add a managed PostgreSQL database and set `DATABASE_URL` in the Vercel project settings for Production and Preview. Use the provider's connection pooler when available. Vercel function filesystems are temporary, so SQLite is only for local development and must not be used for deployed accounts. Set `COOKIE_SECURE=true`, the admin credentials, SMTP settings, and `PUBLIC_BASE_URL` in Vercel as well; same-origin requests are allowed automatically. If you host the frontend on a separate domain, configure `FRONTEND_ORIGINS` with its exact origin.
+## Account-backed practice
 
-After adding these settings, deploy the repository once from Vercel. Subsequent pushes to the connected branch rebuild and deploy both services together.
+The student portal includes 50 free practice papers across JEE, quantitative aptitude, logical reasoning, general aptitude, and competitive exams. Student attempts, selected answers, review marks, focus warnings, result summaries, profile preferences, bookmarks, recent papers, and study plans are saved to MongoDB under the authenticated account. Login, logout, portal entry/exit, paper views, question-answer changes, submissions, and paper edits are recorded as activity events. On first sign-in, older local attempts with a matching student account ID and preferences with a matching account email are imported once. Unmatched attempts are left untouched rather than attributed to a different account.
 
-## Browser-only practice
+At `/admin`, an authenticated administrator can review paginated student performance, mistakes, and each student's login-to-exit activity timeline. Paper edits, drafts, and scheduled publications are stored in MongoDB; scheduled papers become available to students automatically at the selected time. Payment orders and purchase reporting are not implemented by the current Express backend, so payment metrics are intentionally unavailable.
 
-The student portal includes 50 free practice papers across JEE, quantitative aptitude, logical reasoning, general aptitude, and competitive exams. Student accounts and submitted result summaries sync to the configured database; in-progress attempts, answers, and warnings remain in the current browser. Attempts created by a signed-in student sync when submitted or the next time that student opens the portal. Older local-only history is not automatically attributed to an account.
+The timer, answer key, and scoring are client-side and can be inspected or changed by the user. Dashboard scores and mistakes are for practice progress reporting, not tamper-resistant or independently verified assessment. Passwords and JWTs are not included in activity records. Optional camera preview and face-direction analysis stay in the page; camera video or biometric data is not uploaded or stored.
 
-At `/admin`, an authenticated administrator can review paginated student performance and recent attempts, verified Razorpay purchases and revenue totals, free/paid attempt totals, and anonymous visitor/visit counts. Visitor analytics use a random first-party cookie; IP addresses and visitor identities are not stored. Paper edits, drafts, and scheduled publications are stored in the database; scheduled papers become available to students automatically at the selected time. A student only receives paid-paper overrides for formats they purchased.
-
-The timer, answer key, and scoring are client-side and can be inspected or changed by the user. Dashboard scores and mistakes are for practice progress reporting, not tamper-resistant or independently verified assessment.
-
-Pro prices are illustrative. Payment verification is server-checked through Razorpay. Password recovery requires the SMTP configuration above. The app has not been load-tested to certify 1,000 simultaneous users: actual capacity depends on Vercel function limits, database size and connection pooler, and the email/payment providers. Run a production-like load test and configure provider rate limits/monitoring before promising that capacity. Do not use browser-scored practice results for high-stakes assessment.
+Pro prices are illustrative. Payment checkout and verification are not implemented by the current backend. Password recovery requires the SMTP configuration above. The app has not been load-tested to certify 1,000 simultaneous users: actual capacity depends on hosting limits, database size and connection pooler, and the email provider. Run a production-like load test and configure provider rate limits/monitoring before promising that capacity. Do not use browser-scored practice results for high-stakes assessment.
 
 Fullscreen and tab-visibility checks are best-effort browser features; they cannot prevent or reliably prove cheating. Camera preview and optional face-direction estimates require explicit browser permission and stay in the page. Video is not recorded or uploaded. Face-direction checks do not verify identity or eye gaze and may produce false warnings. Users can take the exam without enabling the camera.
 
@@ -59,18 +59,17 @@ Fullscreen and tab-visibility checks are best-effort browser features; they cann
 public/images/             Local study photography for the landing page
 public/models/             Optional face-direction model
 backend/
-  main.py                  FastAPI app and database-aware health endpoint
-  auth.py                  Student/admin account provisioning and sign-in
-  results.py               Submitted results, paginated admin reports, and payment reporting
-  papers.py                Database-backed paper editing and scheduled publishing
-  analytics.py             Anonymous visitor counts
-  database.py              Environment-configured SQLAlchemy connection
-  requirements.txt         Python backend dependencies
+  config/db.js             MongoDB connection
+  controllers/              Authentication and password recovery
+  middleware/               Cookie JWT and role authorization
+  models/                   Users, attempts, sessions, activity, and papers
+  routes/                   Authentication, student persistence, and admin APIs
+  scripts/createAdmin.js    Terminal admin provisioning
 src/
   data/catalog.js          Public landing page and pricing-preview content
   data/localPapers.js      Free practice paper bank
-  portal/LocalPortal.jsx   Browser exam runner and result sync
-  portal/localExamStore.js Local attempt storage and scoring
+  portal/LocalPortal.jsx   Exam runner and account persistence
+  portal/localExamStore.js Scoring and practice progress calculations
   admin/AdminDashboard.jsx Admin reporting, payments, and paper scheduling
   portal/facePose.js       Optional local face-orientation estimate
   portal/portal.css        Practice portal and exam styles

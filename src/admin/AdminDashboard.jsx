@@ -29,6 +29,7 @@ function formatDetailValue(value, format, row) {
 }
 
 function responseMessage(payload, fallback) {
+  if (typeof payload?.message === 'string') return payload.message
   if (typeof payload?.detail === 'string') return payload.detail
   if (Array.isArray(payload?.detail)) return payload.detail.map((item) => item.msg).join(' ')
   return fallback
@@ -48,6 +49,7 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
   const [overview, setOverview] = useState(null)
   const [papers, setPapers] = useState([])
   const [payments, setPayments] = useState(null)
+  const [paymentError, setPaymentError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -55,6 +57,7 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
   const [studentPage, setStudentPage] = useState(1)
   const [paymentPage, setPaymentPage] = useState(1)
   const [studentHistory, setStudentHistory] = useState({})
+  const [studentActivity, setStudentActivity] = useState({})
   const [selectedMetric, setSelectedMetric] = useState('')
   const [metricDetails, setMetricDetails] = useState(null)
   const [detailsPage, setDetailsPage] = useState(1)
@@ -77,16 +80,22 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
       setError('')
     }
     try {
-      const [nextDashboard, nextOverview, nextPapers, nextPayments] = await Promise.all([
+      const [nextDashboard, nextOverview, nextPapers] = await Promise.all([
         fetchAdminData(`/api/admin/dashboard?page=${studentPage}&page_size=25&search=${encodeURIComponent(searchQuery)}`, 'Could not load student performance.'),
         fetchAdminData('/api/admin/overview', 'Could not load dashboard summary.'),
         fetchAdminData('/api/admin/papers', 'Could not load question papers.'),
-        fetchAdminData(`/api/admin/payments?page=${paymentPage}&page_size=25`, 'Could not load payment records.'),
       ])
       setDashboard(nextDashboard)
       setOverview(nextOverview)
       setPapers(nextPapers.papers || [])
-      setPayments(nextPayments)
+      try {
+        const nextPayments = await fetchAdminData(`/api/admin/payments?page=${paymentPage}&page_size=25`, 'Could not load payment records.')
+        setPayments(nextPayments)
+        setPaymentError('')
+      } catch (paymentRequestError) {
+        setPayments(null)
+        setPaymentError(paymentRequestError instanceof Error ? paymentRequestError.message : 'Payment reporting is unavailable.')
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not load student performance.')
     } finally {
@@ -262,6 +271,40 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
     }
   }
 
+  async function loadStudentActivity(student, nextPage = 1) {
+    setStudentActivity((activity) => ({
+      ...activity,
+      [student.id]: { ...(activity[student.id] || {}), loading: true, error: '' },
+    }))
+    try {
+      const payload = await fetchAdminData(
+        `/api/admin/students/${student.id}/activity?page=${nextPage}&page_size=50`,
+        'Could not load student activity.',
+      )
+      setStudentActivity((activity) => {
+        const current = activity[student.id] || { events: [] }
+        return {
+          ...activity,
+          [student.id]: {
+            ...payload,
+            events: nextPage === 1 ? payload.events : [...current.events, ...payload.events],
+            loading: false,
+            error: '',
+          },
+        }
+      })
+    } catch (requestError) {
+      setStudentActivity((activity) => ({
+        ...activity,
+        [student.id]: {
+          ...(activity[student.id] || { events: [], page: 1 }),
+          loading: false,
+          error: requestError instanceof Error ? requestError.message : 'Could not load student activity.',
+        },
+      }))
+    }
+  }
+
   function showMetricDetails(metric) {
     setSelectedMetric(metric)
     setDetailsPage(1)
@@ -326,13 +369,13 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
         </section>
 
         <section className="admin-dashboard-metrics admin-dashboard-metrics-secondary" aria-label="Website, access, and payment summary">
-          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('unique_visitors')}><span>Unique visitors</span><strong>{overview?.unique_visitors ?? '—'}</strong><small>Anonymous browser count · View details</small></button>
-          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('total_visits')}><span>Website visits</span><strong>{overview?.total_visits ?? '—'}</strong><small>Repeat visits included · View details</small></button>
+          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('unique_visitors')}><span>Unique signed-in students</span><strong>{overview?.unique_visitors ?? '—'}</strong><small>Students with a login session · View details</small></button>
+          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('total_visits')}><span>Sign-in sessions</span><strong>{overview?.total_visits ?? '—'}</strong><small>Login sessions recorded · View details</small></button>
           <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('free_attempts')}><span>Free paper attempts</span><strong>{overview?.free_attempts ?? '—'}</strong><small>Submitted practice results · View details</small></button>
           <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('paid_attempts')}><span>Paid paper attempts</span><strong>{overview?.paid_attempts ?? '—'}</strong><small>Submitted Pro results · View details</small></button>
-          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('paid_members')}><span>Paid members</span><strong>{overview?.paid_member_count ?? '—'}</strong><small>Students with a purchase · View details</small></button>
-          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('purchase_count')}><span>Verified purchases</span><strong>{overview?.purchase_count ?? '—'}</strong><small>Successful payment records · View details</small></button>
-          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('verified_revenue')}><span>Verified revenue</span><strong>{overview ? `₹${(overview.revenue_minor / 100).toFixed(2)}` : '—'}</strong><small>Verified transaction details · View details</small></button>
+          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('paid_members')}><span>Paid members</span><strong>{overview?.paid_member_count ?? '—'}</strong><small>Payment reporting not configured · View details</small></button>
+          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('purchase_count')}><span>Verified purchases</span><strong>{overview?.purchase_count ?? '—'}</strong><small>Payment reporting not configured · View details</small></button>
+          <button type="button" className="admin-metric-card" onClick={() => showMetricDetails('verified_revenue')}><span>Verified revenue</span><strong>{overview?.revenue_minor === null || overview?.revenue_minor === undefined ? '—' : `₹${(overview.revenue_minor / 100).toFixed(2)}`}</strong><small>Payment reporting not configured · View details</small></button>
         </section>
 
         <section className="admin-dashboard-panel admin-paper-editor">
@@ -413,7 +456,9 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
               <h2>Payment records</h2>
             </div>
           </div>
-          {!payments?.payments?.length ? (
+          {paymentError ? (
+            <p className="admin-dashboard-error" role="status">{paymentError}</p>
+          ) : !payments?.payments?.length ? (
             <p className="admin-dashboard-empty">No verified purchases yet.</p>
           ) : (
             <div className="admin-dashboard-table-wrap">
@@ -476,7 +521,7 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
                 <thead>
                   <tr>
                     <th>Rank</th><th>Student</th><th>Attempts</th><th>Passed</th><th>Failed</th>
-                    <th>Average</th><th>Best</th><th>Improvement</th><th>History & mistakes</th>
+                    <th>Average</th><th>Best</th><th>Improvement</th><th>History & mistakes</th><th>Login & activity</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -548,6 +593,45 @@ export default function AdminDashboard({ admin, onClose, onSignOut }) {
                             </div>
                           </details>
                         ) : <span className="admin-no-attempts">No attempts</span>}
+                      </td>
+                      <td data-label="Login & activity">
+                        <details
+                          className="admin-student-activity"
+                          onToggle={(event) => {
+                            if (event.currentTarget.open && !studentActivity[student.id]) {
+                              void loadStudentActivity(student)
+                            }
+                          }}
+                        >
+                          <summary>View activity timeline</summary>
+                          {studentActivity[student.id]?.loading && <p className="admin-dashboard-empty">Loading account activity…</p>}
+                          {studentActivity[student.id]?.error && <p className="admin-dashboard-error" role="alert">{studentActivity[student.id].error}</p>}
+                          {studentActivity[student.id]?.events?.map((activity, index) => (
+                            <article className="admin-activity-event" key={`${activity.session_id || 'event'}-${activity.occurred_at}-${index}`}>
+                              <time>{formatDate(new Date(activity.occurred_at))}</time>
+                              <strong>{activity.event_type.replace(/_/g, ' ')}</strong>
+                              {activity.details?.paperId && <span>Paper: {activity.details.paperId}</span>}
+                              {activity.details?.questionId && <span>Question: {activity.details.questionId}</span>}
+                              {Number.isInteger(activity.details?.answerIndex) && <span>Selected option: {activity.details.answerIndex + 1}</span>}
+                              {activity.details?.reason && <span>Detail: {activity.details.reason}</span>}
+                              {activity.details?.section && <span>Section: {activity.details.section}</span>}
+                              {activity.details?.score !== undefined && <span>Score: {percentage(activity.details.score)}</span>}
+                            </article>
+                          ))}
+                          {studentActivity[student.id]?.events?.length === 0 && !studentActivity[student.id]?.loading && (
+                            <p className="admin-dashboard-empty">No activity events recorded.</p>
+                          )}
+                          {studentActivity[student.id]?.events?.length < studentActivity[student.id]?.total && (
+                            <button
+                              type="button"
+                              className="admin-history-more"
+                              onClick={() => void loadStudentActivity(student, (studentActivity[student.id]?.page || 1) + 1)}
+                              disabled={studentActivity[student.id]?.loading}
+                            >
+                              {studentActivity[student.id]?.loading ? 'Loading…' : 'Load older activity'}
+                            </button>
+                          )}
+                        </details>
                       </td>
                     </tr>
                     )

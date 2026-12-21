@@ -4,22 +4,20 @@ import { localFreePapers } from '../data/localPapers.js'
 import { createPaidPaper, paidPaperFromId } from '../data/paidPapers.js'
 import { getFacePose, isFaceTurned } from './facePose.js'
 import {
-  LOCAL_ATTEMPTS_KEY,
   LOCAL_BOOKMARKS_KEY,
+  LOCAL_PROFILE_KEY,
   LOCAL_RECENT_KEY,
   LOCAL_STUDY_PLAN_KEY,
   calculateAchievements,
   calculateExamComparison,
   calculateLocalDashboard,
   calculateStudyStreak,
-  readLocalJson,
   readLocalAttempts,
+  readLocalJson,
   readLocalProfile,
   selectNextPaper,
   scoreLocalPaper,
   writeLocalAttempts,
-  writeLocalProfile,
-  writeLocalJson,
 } from './localExamStore.js'
 import { resultFeedback } from './resultFeedback.js'
 import './portal.css'
@@ -61,6 +59,28 @@ function makeWarning(type) {
   return { id: `${createdAt}-${type}`, type, createdAt }
 }
 
+function attemptMistakes(attempt, paper) {
+  if (!paper?.questions || !Array.isArray(attempt.result?.questionResults)) return []
+  const questionResultById = new Map(
+    attempt.result.questionResults.map((item) => [item.questionId, item]),
+  )
+  return paper.questions.flatMap((question) => {
+    const detail = questionResultById.get(question.id)
+    if (!detail || detail.correct) return []
+    const selected = Number.isInteger(detail.selectedIndex)
+      ? question.options[detail.selectedIndex]
+      : null
+    const correct = question.options[question.answerIndex]
+    return [{
+      question_id: question.id,
+      prompt: question.prompt,
+      selected_answer: selected ? `${selected.label}. ${selected.text}` : null,
+      correct_answer: correct ? `${correct.label}. ${correct.text}` : 'Unavailable',
+      explanation: question.explanation || null,
+    }]
+  })
+}
+
 function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
@@ -91,20 +111,14 @@ function loadRazorpayScript() {
   })
 }
 
-function readInitialAttempts() {
-  try {
-    return { attempts: readLocalAttempts(window.localStorage), error: '' }
-  } catch (error) {
-    return { attempts: [], error: messageFrom(error, 'Browser storage is unavailable. Progress will not persist.') }
-  }
-}
-
 function newAttempt(paper, fullscreenEntered, attentionMonitoring, studentId) {
   const startedAt = Date.now()
   return {
     id: globalThis.crypto?.randomUUID?.() || `attempt-${startedAt}-${Math.random().toString(16).slice(2)}`,
     studentId,
     paperId: paper.id,
+    paperTitle: paper.title,
+    accessType: paper.accessType === 'paid' ? 'paid' : 'free',
     status: 'in_progress',
     startedAt,
     expiresAt: startedAt + paper.durationSeconds * 1000,
@@ -119,16 +133,25 @@ function newAttempt(paper, fullscreenEntered, attentionMonitoring, studentId) {
 
 export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, student, onSignOut }) {
   const studentId = student?.id
-  const [initial] = useState(readInitialAttempts)
-  const [attempts, setAttempts] = useState(initial.attempts)
-  const attemptsRef = useRef(initial.attempts)
-  const [storageError, setStorageError] = useState(initial.error)
+  const studentEmail = student?.email
+  const [attempts, setAttempts] = useState([])
+  const attemptsRef = useRef([])
+  const [storageError, setStorageError] = useState('')
+  const [dataLoaded, setDataLoaded] = useState(false)
+  const dataSaveQueueRef = useRef(Promise.resolve())
+  const activityQueueRef = useRef(Promise.resolve())
+  const portalOpenTrackedRef = useRef(false)
   const [workspaceView, setWorkspaceView] = useState('Practice')
-  const [profile, setProfile] = useState(() => readLocalProfile(window.localStorage))
+  const [profile, setProfile] = useState(() => ({
+    name: student?.name || '',
+    email: student?.email || '',
+    education: '',
+    studentId: '',
+  }))
   const [profileDraft, setProfileDraft] = useState(profile)
-  const [bookmarks, setBookmarks] = useState(() => readLocalJson(window.localStorage, LOCAL_BOOKMARKS_KEY, []))
-  const [recentPapers, setRecentPapers] = useState(() => readLocalJson(window.localStorage, LOCAL_RECENT_KEY, []))
-  const [studyPlan, setStudyPlan] = useState(() => readLocalJson(window.localStorage, LOCAL_STUDY_PLAN_KEY, { dailyMinutes: 30, weeklyGoal: 3, targetDate: '' }))
+  const [bookmarks, setBookmarks] = useState([])
+  const [recentPapers, setRecentPapers] = useState([])
+  const [studyPlan, setStudyPlan] = useState({ dailyMinutes: 30, weeklyGoal: 3, targetDate: '' })
   const [activityRange, setActivityRange] = useState('Weekly')
   const [rangeNow] = useState(() => Date.now())
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -139,6 +162,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const [purchasePrompt, setPurchasePrompt] = useState(null)
   const [purchasedExamSlugs, setPurchasedExamSlugs] = useState([])
   const [purchasesLoaded, setPurchasesLoaded] = useState(false)
+  const [purchaseAccessError, setPurchaseAccessError] = useState('')
   const [publishedPapers, setPublishedPapers] = useState([])
   const [stream, setStream] = useState(null)
   const streamRef = useRef(null)
@@ -146,6 +170,40 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const [notice, setNotice] = useState('')
   const [submissionSyncStatus, setSubmissionSyncStatus] = useState('idle')
   const [submissionSyncError, setSubmissionSyncError] = useState('')
+  const trackActivity = useCallback((eventType, details = {}) => {
+    const request = activityQueueRef.current.catch(() => {}).then(async () => {
+      const response = await fetch('/api/activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventType, details }),
+      })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not save your activity.')
+      }
+      return true
+    })
+    activityQueueRef.current = request
+    return request.catch((error) => {
+      setStorageError(messageFrom(error, 'Could not save your activity to the database.'))
+      return false
+    })
+  }, [])
+  const saveStudentData = useCallback((changes) => {
+    const request = dataSaveQueueRef.current.catch(() => {}).then(async () => {
+      const response = await fetch('/api/student/data', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not save your account data.')
+      setStorageError('')
+      return payload
+    })
+    dataSaveQueueRef.current = request
+    return request
+  }, [])
   const paperCatalog = useMemo(() => {
     const catalog = new Map(localFreePapers.map((paper) => [paper.id, paper]))
     publishedPapers.forEach((paper) => catalog.set(paper.id, paper))
@@ -160,24 +218,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     if (!attempt.result || !attempt.submittedAt) {
       throw new Error('This saved attempt does not contain a complete result.')
     }
-    const questionResultById = new Map(
-      attempt.result.questionResults.map((item) => [item.questionId, item]),
-    )
-    const mistakes = (paper?.questions || []).flatMap((question) => {
-      const detail = questionResultById.get(question.id)
-      if (!detail || detail.correct) return []
-      const selected = Number.isInteger(detail.selectedIndex)
-        ? question.options[detail.selectedIndex]
-        : null
-      const correct = question.options[question.answerIndex]
-      return [{
-        question_id: question.id,
-        prompt: question.prompt,
-        selected_answer: selected ? `${selected.label}. ${selected.text}` : null,
-        correct_answer: correct ? `${correct.label}. ${correct.text}` : 'Unavailable',
-        explanation: question.explanation || null,
-      }]
-    })
+    const mistakes = attemptMistakes(attempt, paper)
     const response = await fetch('/api/results', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -199,32 +240,177 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     })
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}))
-      throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Could not sync this practice result.')
+      throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not sync this practice result.')
     }
   }, [studentId])
 
+  const migrateLegacyData = useCallback(async (savedAttempts, accountData) => {
+    let attempts = [...savedAttempts]
+    let migratedCount = 0
+    let migrationError = ''
+    let storage
+
+    try {
+      storage = window.localStorage
+      const localAttempts = readLocalAttempts(storage)
+      const existingIds = new Set(attempts.map((attempt) => attempt.id))
+      const migratedIds = new Set()
+
+      for (const legacy of localAttempts) {
+        if (!legacy || String(legacy.studentId || '') !== String(studentId) || typeof legacy.id !== 'string') continue
+        if (existingIds.has(legacy.id)) {
+          migratedIds.add(legacy.id)
+          continue
+        }
+        if (
+          !legacy.paperId ||
+          !['in_progress', 'submitted'].includes(legacy.status) ||
+          !Number.isFinite(Number(legacy.startedAt)) ||
+          (legacy.status === 'in_progress' && !Number.isFinite(Number(legacy.expiresAt))) ||
+          (legacy.status === 'submitted' && (!Number.isFinite(Number(legacy.submittedAt)) || !legacy.result))
+        ) {
+          migrationError = 'Some older attempts were not imported because their saved data is incomplete.'
+          continue
+        }
+
+        const paper = getPaperById(legacy.paperId)
+        const migratedAttempt = {
+          ...legacy,
+          studentId,
+          paperTitle: legacy.paperTitle || paper?.title || legacy.paperId,
+          accessType: legacy.accessType === 'paid' || paper?.accessType === 'paid' ? 'paid' : 'free',
+          mistakes: attemptMistakes(legacy, paper),
+        }
+        const response = await fetch(`/api/attempts/${encodeURIComponent(legacy.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(migratedAttempt),
+        })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not migrate an older attempt.')
+        }
+        attempts.push(migratedAttempt)
+        existingIds.add(legacy.id)
+        migratedIds.add(legacy.id)
+        migratedCount += 1
+      }
+
+      if (migratedIds.size > 0) {
+        writeLocalAttempts(storage, localAttempts.filter((attempt) => !migratedIds.has(attempt?.id)))
+      }
+    } catch (error) {
+      migrationError = messageFrom(error, 'Could not migrate older browser-saved attempts.')
+    }
+
+    try {
+      const localProfile = readLocalProfile(storage)
+      if (localProfile.email && localProfile.email.trim().toLowerCase() === String(studentEmail || '').trim().toLowerCase()) {
+        const localBookmarks = readLocalJson(storage, LOCAL_BOOKMARKS_KEY, [])
+        const localRecent = readLocalJson(storage, LOCAL_RECENT_KEY, [])
+        const localPlan = readLocalJson(storage, LOCAL_STUDY_PLAN_KEY, null)
+        const currentProfile = accountData.profile || { name: '', email: studentEmail || '', education: '', studentId: '' }
+        const currentPlan = accountData.studyPlan || { dailyMinutes: 30, weeklyGoal: 3, targetDate: '' }
+        const hasLocalPlan = localPlan &&
+          [15, 30, 45, 60, 90].includes(Number(localPlan.dailyMinutes)) &&
+          [1, 2, 3, 4, 5, 7].includes(Number(localPlan.weeklyGoal)) &&
+          typeof localPlan.targetDate === 'string'
+        const serverPlanIsDefault = Number(currentPlan.dailyMinutes) === 30 &&
+          Number(currentPlan.weeklyGoal) === 3 && !currentPlan.targetDate
+        const migratedData = await saveStudentData({
+          profile: {
+            name: (localProfile.name || currentProfile.name).slice(0, 160),
+            education: (localProfile.education || currentProfile.education || '').slice(0, 160),
+            studentId: (localProfile.studentId || currentProfile.studentId || '').slice(0, 160),
+          },
+          bookmarks: [...new Set([...(localBookmarks || []), ...(accountData.bookmarks || [])])]
+            .filter((id) => typeof id === 'string')
+            .slice(0, 300),
+          recentPapers: [...new Set([...(localRecent || []), ...(accountData.recentPapers || [])])]
+            .filter((id) => typeof id === 'string')
+            .slice(0, 8),
+          studyPlan: hasLocalPlan && serverPlanIsDefault ? localPlan : currentPlan,
+        })
+        accountData = { ...accountData, ...migratedData }
+        const migratedPreferenceKeys = [LOCAL_PROFILE_KEY, LOCAL_BOOKMARKS_KEY, LOCAL_RECENT_KEY, LOCAL_STUDY_PLAN_KEY]
+        migratedPreferenceKeys.forEach((key) => storage.removeItem(key))
+      }
+    } catch (error) {
+      migrationError = [migrationError, messageFrom(error, 'Could not migrate older account preferences.')]
+        .filter(Boolean)
+        .join(' ')
+    }
+
+    return { attempts, accountData, migratedCount, migrationError }
+  }, [saveStudentData, studentEmail, studentId])
+
   useEffect(() => {
     let active = true
-    attemptsRef.current
-      .filter((attempt) => (
-        attempt.status === 'submitted' && String(attempt.studentId) === String(studentId)
-      ))
-      .forEach((attempt) => {
-        syncSubmittedAttempt(attempt).catch((error) => {
-          if (active) {
-            setErrorMessage(`A saved result could not be synced to the admin dashboard: ${messageFrom(error, 'request failed')}`)
-          }
-        })
-      })
+    Promise.all([
+      fetch('/api/attempts').then(async (response) => {
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not load saved attempts.')
+        return payload.attempts || []
+      }),
+      fetch('/api/student/data').then(async (response) => {
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not load your account data.')
+        return payload
+      }),
+    ]).then(async ([savedAttempts, initialAccountData]) => {
+      if (!active) return
+      const migration = await migrateLegacyData(savedAttempts, initialAccountData)
+      if (!active) return
+      attemptsRef.current = migration.attempts
+      setAttempts(migration.attempts)
+      const accountData = migration.accountData
+      const nextProfile = accountData.profile || { name: '', email: '', education: '', studentId: '' }
+      setProfile(nextProfile)
+      setProfileDraft(nextProfile)
+      setBookmarks(accountData.bookmarks || [])
+      setRecentPapers(accountData.recentPapers || [])
+      setStudyPlan(accountData.studyPlan || { dailyMinutes: 30, weeklyGoal: 3, targetDate: '' })
+      if (migration.migrationError) setStorageError(migration.migrationError)
+      if (migration.migratedCount) {
+        setNotice(`Imported ${migration.migratedCount} previous attempt${migration.migratedCount === 1 ? '' : 's'} into your account.`)
+      }
+      setDataLoaded(true)
+      if (!portalOpenTrackedRef.current) {
+        portalOpenTrackedRef.current = true
+        void trackActivity('portal_opened')
+      }
+    }).catch((error) => {
+      if (!active) return
+      setStorageError(messageFrom(error, 'Could not load your account data from the database.'))
+      setDataLoaded(true)
+    })
     return () => { active = false }
-  }, [studentId, syncSubmittedAttempt])
+  }, [migrateLegacyData, studentId, trackActivity])
+
+  useEffect(() => {
+    const recordPortalExit = () => {
+      fetch('/api/activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventType: 'portal_exited' }),
+        keepalive: true,
+      }).then((response) => {
+        if (!response.ok) setStorageError('The portal exit event could not be saved to the database.')
+      }).catch((error) => {
+        setStorageError(messageFrom(error, 'The portal exit event could not be saved to the database.'))
+      })
+    }
+    window.addEventListener('pagehide', recordPortalExit)
+    return () => window.removeEventListener('pagehide', recordPortalExit)
+  }, [])
 
   useEffect(() => {
     let active = true
     fetch('/api/payments/purchases')
-      .then((response) => {
-        if (!response.ok) throw new Error('Could not load purchases.')
-        return response.json()
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not load purchases.')
+        return payload
       })
       .then((payload) => {
         if (active) {
@@ -234,7 +420,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       })
       .catch((error) => {
         if (active) {
-          setErrorMessage(messageFrom(error, 'Could not load paid-paper access.'))
+          setPurchaseAccessError(messageFrom(error, 'Could not load paid-paper access.'))
           setPurchasesLoaded(true)
         }
       })
@@ -246,7 +432,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     fetch('/api/papers/available')
       .then(async (response) => {
         const payload = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Could not load published question papers.')
+        if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not load published question papers.')
         return payload.papers || []
       })
       .then((papers) => {
@@ -264,22 +450,37 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   function persistAttempts(nextAttempts) {
     attemptsRef.current = nextAttempts
     setAttempts(nextAttempts)
-    try {
-      writeLocalAttempts(window.localStorage, nextAttempts)
-      setStorageError('')
-    } catch (error) {
-      setStorageError(`Your current session is still available, but this browser could not save it: ${messageFrom(error, 'storage is unavailable')}`)
-    }
   }
 
-  function saveProfile(event) {
+  function persistAttempt(attempt) {
+    const request = dataSaveQueueRef.current.catch(() => {}).then(async () => {
+      const response = await fetch(`/api/attempts/${encodeURIComponent(attempt.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(attempt),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Could not save your attempt.')
+      setStorageError('')
+    })
+    dataSaveQueueRef.current = request
+    return request.catch((error) => {
+      setStorageError(messageFrom(error, 'Could not save your attempt to the database.'))
+      throw error
+    })
+  }
+
+  async function saveProfile(event) {
     event.preventDefault()
     try {
-      writeLocalProfile(window.localStorage, profileDraft)
-      setProfile(profileDraft)
-      setNotice('Local profile updated.')
+      const nextProfile = { ...profileDraft, email: profile.email }
+      await saveStudentData({ profile: nextProfile })
+      setProfile(nextProfile)
+      setProfileDraft(nextProfile)
+      await trackActivity('profile_updated')
+      setNotice('Profile saved to your account.')
     } catch (error) {
-      setStorageError(messageFrom(error, 'Unable to save your local profile.'))
+      setStorageError(messageFrom(error, 'Unable to save your profile to the database.'))
     }
   }
 
@@ -288,11 +489,10 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       ? bookmarks.filter((id) => id !== paperId)
       : [paperId, ...bookmarks]
     setBookmarks(next)
-    try {
-      writeLocalJson(window.localStorage, LOCAL_BOOKMARKS_KEY, next)
-    } catch (error) {
-      setStorageError(messageFrom(error, 'Unable to save bookmarks.'))
-    }
+    const eventType = bookmarks.includes(paperId) ? 'bookmark_removed' : 'bookmark_added'
+    void saveStudentData({ bookmarks: next })
+      .then(() => trackActivity(eventType, { paperId }))
+      .catch((error) => setStorageError(messageFrom(error, 'Unable to save bookmarks to the database.')))
   }
 
   function openPaper(paper) {
@@ -305,11 +505,10 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     }
     const next = [selected.id, ...recentPapers.filter((id) => id !== selected.id)].slice(0, 8)
     setRecentPapers(next)
-    try {
-      writeLocalJson(window.localStorage, LOCAL_RECENT_KEY, next)
-    } catch (error) {
-      setStorageError(messageFrom(error, 'Unable to save recent exam activity.'))
-    }
+    void saveStudentData({ recentPapers: next }).catch((error) => {
+      setStorageError(messageFrom(error, 'Unable to save recent papers to the database.'))
+    })
+    void trackActivity('paper_opened', { paperId: selected.id })
     setSelectedPaper(selected)
     setErrorMessage('')
   }
@@ -330,14 +529,29 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     setPurchasePrompt(null)
   }
 
-  function saveStudyPlan(event) {
+  async function saveStudyPlan(event) {
     event.preventDefault()
     try {
-      writeLocalJson(window.localStorage, LOCAL_STUDY_PLAN_KEY, studyPlan)
-      setNotice('Study plan saved on this device.')
+      await saveStudentData({ studyPlan })
+      await trackActivity('study_plan_updated')
+      setNotice('Study plan saved to your account.')
     } catch (error) {
-      setStorageError(messageFrom(error, 'Unable to save the study plan.'))
+      setStorageError(messageFrom(error, 'Unable to save the study plan to the database.'))
     }
+  }
+
+  function changeWorkspaceView(view) {
+    setWorkspaceView(view)
+    void trackActivity('section_viewed', { section: view })
+  }
+
+  async function closePortal() {
+    const saved = await trackActivity('portal_exited')
+    if (!saved) {
+      setErrorMessage('The portal could not record your exit in the database. Check your connection and try again.')
+      return
+    }
+    onClose()
   }
 
   function printCertificate(attempt, paper) {
@@ -347,6 +561,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       setNotice('Your browser blocked the certificate window. Allow pop-ups and try again.')
       return
     }
+
     const studentName = profile.name?.trim() || 'Exam Portal Student'
     certificateWindow.document.write(`<!doctype html><html><head><title>Practice Certificate</title><style>
       body{font-family:'DM Sans',sans-serif;margin:0;display:grid;min-height:100vh;place-items:center;background:#f7f5fb;color:#24213b}
@@ -364,6 +579,48 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
       ? [...previous, updatedAttempt]
       : previous.map((attempt) => attempt.id === updatedAttempt.id ? updatedAttempt : attempt)
     persistAttempts(next)
+    const changed = []
+    if (index === -1) {
+      changed.push(['attempt_started', { paperId: updatedAttempt.paperId }])
+    } else {
+      const prior = previous[index]
+      const questionIds = new Set([...Object.keys(prior.answers || {}), ...Object.keys(updatedAttempt.answers || {})])
+      for (const questionId of questionIds) {
+        if (prior.answers?.[questionId] !== updatedAttempt.answers?.[questionId]) {
+          changed.push([
+            Number.isInteger(updatedAttempt.answers?.[questionId]) ? 'answer_saved' : 'answer_cleared',
+            {
+              paperId: updatedAttempt.paperId,
+              questionId,
+              answerIndex: updatedAttempt.answers?.[questionId],
+            },
+          ])
+        }
+      }
+      const addedReviewIds = (updatedAttempt.reviewed || []).filter((id) => !(prior.reviewed || []).includes(id))
+      addedReviewIds.forEach((questionId) => changed.push(['question_marked', { paperId: updatedAttempt.paperId, questionId }]))
+      const removedReviewIds = (prior.reviewed || []).filter((id) => !(updatedAttempt.reviewed || []).includes(id))
+      removedReviewIds.forEach((questionId) => changed.push(['question_unmarked', { paperId: updatedAttempt.paperId, questionId }]))
+      const newWarnings = (updatedAttempt.warnings || []).slice((prior.warnings || []).length)
+      newWarnings.forEach((warning) => {
+        if (['tab_hidden', 'fullscreen_exit'].includes(warning?.type)) {
+          changed.push(['warning_recorded', {
+            paperId: updatedAttempt.paperId,
+            reason: warning.type,
+          }])
+        }
+      })
+      if (prior.status !== 'submitted' && updatedAttempt.status === 'submitted') {
+        changed.push(['attempt_submitted', {
+          paperId: updatedAttempt.paperId,
+          score: updatedAttempt.result?.percentage,
+          reason: updatedAttempt.submissionReason || 'submitted',
+        }])
+      }
+    }
+    return persistAttempt(updatedAttempt).then(() => Promise.all(
+      changed.map(([eventType, details]) => trackActivity(eventType, details)),
+    ))
   }
 
   async function beginAttempt(paper, settings) {
@@ -395,12 +652,15 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
         ? {
           ...savedAttempt,
           studentId,
+          paperTitle: paper.title,
+          accessType: paper.accessType === 'paid' ? 'paid' : 'free',
           fullscreenEntered,
           attentionMonitoring: settings.attentionMonitoring,
         }
         : newAttempt(paper, fullscreenEntered, settings.attentionMonitoring, studentId)
 
-      if (!savedAttempt || !savedAttempt.studentId) saveAttempt(attempt)
+      await saveAttempt(attempt)
+      if (savedAttempt) await trackActivity('attempt_started', { paperId: paper.id, outcome: 'resumed' })
       setStream(cameraStream)
       setSelectedPaper(null)
       setActiveResult(null)
@@ -414,7 +674,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     }
   }
 
-  function finishAttempt(attempt, paper, reason) {
+  async function finishAttempt(attempt, paper, reason) {
     const completed = {
       ...attempt,
       status: 'submitted',
@@ -424,13 +684,15 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     }
     setSubmissionSyncStatus('syncing')
     setSubmissionSyncError('')
-    saveAttempt(completed)
-    syncSubmittedAttempt(completed)
-      .then(() => setSubmissionSyncStatus('synced'))
-      .catch((error) => {
-        setSubmissionSyncStatus('error')
-        setSubmissionSyncError(messageFrom(error, 'Could not sync this practice result.'))
-      })
+    try {
+      await saveAttempt(completed)
+      await syncSubmittedAttempt(completed)
+      setSubmissionSyncStatus('synced')
+      setSubmissionSyncError('')
+    } catch (error) {
+      setSubmissionSyncStatus('error')
+      setSubmissionSyncError(messageFrom(error, 'Could not save this result to the database.'))
+    }
     setActiveAttempt(null)
     setActiveResult({ attempt: completed, paper })
     stream?.getTracks().forEach((track) => track.stop())
@@ -438,16 +700,18 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
 
-  function clearSavedAttempts() {
-    if (!window.confirm('Clear all attempts and results saved in this browser? This cannot be undone.')) return
+  async function clearSavedAttempts() {
+    if (!window.confirm('Clear all attempts and results saved to your account? This cannot be undone.')) return
     try {
-      window.localStorage.removeItem(LOCAL_ATTEMPTS_KEY)
+      const response = await fetch('/api/attempts', { method: 'DELETE' })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(typeof payload.message === 'string' ? payload.message : 'Unable to clear saved attempts.')
       attemptsRef.current = []
       setAttempts([])
       setStorageError('')
-      setNotice('Local attempts and results have been cleared.')
+      setNotice('Your saved attempts and results have been cleared.')
     } catch (error) {
-      setStorageError(messageFrom(error, 'Unable to clear local exam data.'))
+      setStorageError(messageFrom(error, 'Unable to clear your saved exam data.'))
     }
   }
 
@@ -552,10 +816,18 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
   const scoreImprovement = comparison.improvement
   const achievements = calculateAchievements(dashboard, studyPlan)
 
+  if (!dataLoaded) {
+    return (
+      <main className="portal-content" role="status">
+        <p className="portal-alert">Loading your saved account data…</p>
+      </main>
+    )
+  }
+
   return (
     <div className={`portal-shell local-portal${workspaceView === 'Dashboard' ? ' portal-dashboard-mode' : ''}`}>
       <header className="portal-header">
-        <a className="portal-brand" href="#home" onClick={(event) => { event.preventDefault(); if (!activeAttempt) onClose() }}>
+        <a className="portal-brand" href="#home" onClick={(event) => { event.preventDefault(); if (!activeAttempt) void closePortal() }}>
           <span className="portal-brand-mark" aria-hidden="true">
             <svg className="portal-brand-symbol" viewBox="0 0 32 32" fill="none">
               <path className="brand-book brand-book-left" d="M5.5 8.5c4.1-1.8 7.6-1.4 10.5 1v15c-2.9-2.4-6.4-2.8-10.5-1z" />
@@ -567,14 +839,14 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           <span>exam<span>portal</span></span>
         </a>
         <div className="portal-header-actions">
-          <span className="portal-role">Signed in · progress stays on this device</span>
+          <span className="portal-role">Signed in · progress saved to your account</span>
           <nav className="portal-view-tabs" aria-label="Workspace">
             {['Practice', 'Dashboard', 'History', 'Plan', 'Updates'].map((view) => (
               <button
                 type="button"
                 key={view}
                 className={workspaceView === view ? 'portal-view-tab portal-view-tab-active' : 'portal-view-tab'}
-                onClick={() => setWorkspaceView(view)}
+                onClick={() => changeWorkspaceView(view)}
                 disabled={Boolean(activeAttempt)}
               >
                 {view}
@@ -596,7 +868,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           >
             Sign out
           </button>
-          <button className="portal-quiet-button" type="button" onClick={onClose} disabled={Boolean(activeAttempt)}>
+          <button className="portal-quiet-button" type="button" onClick={() => void closePortal()} disabled={Boolean(activeAttempt)}>
             {activeAttempt ? 'Exam in progress' : 'Back to website'}
           </button>
         </div>
@@ -610,6 +882,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           onSave={saveAttempt}
           onFinish={finishAttempt}
           onError={setErrorMessage}
+          onActivity={trackActivity}
           storageError={storageError}
         />
       ) : activeResult ? (
@@ -622,11 +895,12 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           onRetrySync={() => {
             setSubmissionSyncStatus('syncing')
             setSubmissionSyncError('')
-            syncSubmittedAttempt(activeResult.attempt)
+            saveAttempt(activeResult.attempt)
+              .then(() => syncSubmittedAttempt(activeResult.attempt))
               .then(() => setSubmissionSyncStatus('synced'))
               .catch((error) => {
                 setSubmissionSyncStatus('error')
-                setSubmissionSyncError(messageFrom(error, 'Could not sync this practice result.'))
+                setSubmissionSyncError(messageFrom(error, 'Could not save this practice result.'))
               })
           }}
           onBack={() => { setActiveResult(null); setNotice('') }}
@@ -636,22 +910,22 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           {errorMessage && <p className="portal-alert portal-alert-error" role="alert">{errorMessage}</p>}
           {storageError && (
             <p className="portal-alert portal-alert-warning" role="alert">
-              {storageError} This is browser-only storage, not a cloud backup.
+              {storageError} This workspace uses database storage; recent changes may not have been saved.
             </p>
           )}
           {notice && <p className="portal-alert portal-alert-success" role="status">{notice}</p>}
           <div className="portal-page-heading">
             <div>
-              <span className="portal-overline">BROWSER-ONLY PRACTICE</span>
+              <span className="portal-overline">ACCOUNT-SAVED PRACTICE</span>
               <h1>Your practice workspace.</h1>
-              <p>Choose any free paper. Your progress and results stay in this browser.</p>
+              <p>Choose a paper. Your answers, activity, and results are saved to your account.</p>
             </div>
-            <button className="portal-secondary-button" type="button" onClick={clearSavedAttempts} disabled={!attempts.length}>
-              Clear local history
+            <button className="portal-secondary-button" type="button" onClick={() => void clearSavedAttempts()} disabled={!attempts.length}>
+              Clear saved history
             </button>
           </div>
           <p className="local-privacy-note">
-            Account and paid access are server-managed. Practice answers and results stay in this browser; they are for practice, not secure assessment.
+            Practice answers, results, profile preferences, and activity are stored with your account. Administrators can review performance and activity. Passwords, session tokens, and camera video are not included in activity records. Scores are practice results and are not independently verified.
           </p>
           {workspaceView === 'Practice' && (
             <button
@@ -682,7 +956,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                         type="button"
                         key={view}
                         className={workspaceView === view ? 'portal-dashboard-side-active' : ''}
-                        onClick={() => setWorkspaceView(view)}
+                        onClick={() => changeWorkspaceView(view)}
                       >
                         <span aria-hidden="true">{view === 'Practice' ? '◫' : view === 'Dashboard' ? '▦' : view === 'History' ? '◷' : view === 'Plan' ? '✓' : '○'}</span>
                         {view}
@@ -711,14 +985,14 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 <div className="portal-profile-summary">
                   <span className="portal-profile-avatar">{(profile.name || 'Student').trim().charAt(0).toUpperCase()}</span>
                   <div>
-                    <span className="portal-overline">LOCAL STUDENT PROFILE</span>
+                    <span className="portal-overline">STUDENT PROFILE</span>
                     <h2>{profile.name || 'Student learner'}</h2>
                     <p>{profile.email || 'No email saved'} · {profile.education || 'Education not added'}</p>
                   </div>
                 </div>
                 <form className="portal-profile-form" onSubmit={saveProfile}>
                   <label>Full name<input value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
-                  <label>Email<input type="email" value={profileDraft.email} onChange={(event) => setProfileDraft({ ...profileDraft, email: event.target.value })} /></label>
+                  <label>Email<input type="email" value={profileDraft.email} readOnly /></label>
                   <label>Education<input value={profileDraft.education} onChange={(event) => setProfileDraft({ ...profileDraft, education: event.target.value })} /></label>
                   <label>Student ID<input value={profileDraft.studentId} onChange={(event) => setProfileDraft({ ...profileDraft, studentId: event.target.value })} /></label>
                   <button className="portal-primary-button" type="submit">Save profile</button>
@@ -813,7 +1087,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
 
               <section className="portal-panel">
                 <div className="portal-panel-heading">
-                  <div><span className="portal-overline">PRIVATE LOCAL SCOREBOARD</span><h2>Your personal ranking</h2></div>
+                  <div>                  <span className="portal-overline">PRIVATE SCOREBOARD</span><h2>Your personal ranking</h2></div>
                   <span className="portal-count">No public student data</span>
                 </div>
                 {dashboard.completed === 0 ? (
@@ -976,6 +1250,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
               <div><span className="portal-overline">PRO PAPER ACCESS</span><h2>Purchase a paid paper</h2></div>
               <span className="portal-count">{normalizedPaperSearch === 'paid' ? `${filteredPaidFormats.length} paid papers` : 'Razorpay checkout'}</span>
             </div>
+            {purchaseAccessError && <p className="portal-alert portal-alert-warning" role="status">{purchaseAccessError}. Free practice remains available.</p>}
             <p className="portal-muted">Sign in and complete Razorpay checkout to unlock paid paper access for your account.</p>
             <div className="portal-paper-grid">
               {filteredPaidFormats.map((format) => (
@@ -1016,11 +1291,11 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
 
           <section className="portal-panel">
             <div className="portal-panel-heading">
-              <div><span className="portal-overline">THIS BROWSER</span><h2>Attempts and results</h2></div>
+              <div><span className="portal-overline">YOUR ACCOUNT</span><h2>Attempts and results</h2></div>
               <span className="portal-count">{attempts.length} saved</span>
             </div>
             {attempts.length === 0 ? (
-              <div className="portal-empty"><strong>No practice attempts yet.</strong><span>Finished scores will appear here and remain on this device.</span></div>
+              <div className="portal-empty"><strong>No practice attempts yet.</strong><span>Saved attempts and results will appear here.</span></div>
             ) : (
               <div className="portal-table-wrap">
                 <table className="portal-table">
@@ -1054,7 +1329,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                   <span className="portal-count">{attempts.length} attempts</span>
                 </div>
                 {attempts.length === 0 ? (
-                  <div className="portal-empty"><strong>No exam history yet.</strong><span>Submit or start a free paper to build your local history.</span></div>
+                  <div className="portal-empty"><strong>No exam history yet.</strong><span>Start a paper to build your saved account history.</span></div>
                 ) : (
                   <div className="portal-table-wrap">
                     <table className="portal-table">
@@ -1207,7 +1482,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
                 {bookmarks.length > 0 && (
                   <article><span>Saved</span><strong>{bookmarks.length} bookmarked paper{bookmarks.length === 1 ? '' : 's'}</strong><small>Find your saved exams in History.</small></article>
                 )}
-                <article><span>Free practice</span><strong>{localFreePapers.length} offline papers are available</strong><small>All listed free practice is ready in this browser.</small></article>
+                <article><span>Free practice</span><strong>{localFreePapers.length} practice papers are available</strong><small>Saved answers and results are linked to your account.</small></article>
                 {dashboard.completed === 0 && !attempts.some((attempt) => attempt.status === 'in_progress') && bookmarks.length === 0 && (
                   <p className="portal-muted">No new personalized activity yet. Completing a paper or bookmarking an exam creates updates here.</p>
                 )}
@@ -1234,6 +1509,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           format={purchasePrompt}
           onClose={() => setPurchasePrompt(null)}
           purchased={purchasedExamSlugs.includes(purchasePrompt.examSlug)}
+          purchaseUnavailable={Boolean(purchaseAccessError)}
           student={student}
           onPurchased={handlePaidUnlock}
         />
@@ -1246,6 +1522,7 @@ export default function LocalPortal({ onClose, examIntent, onExamIntentHandled, 
           format={intentPaidFormat}
           onClose={() => onExamIntentHandled?.()}
           purchased={false}
+          purchaseUnavailable={Boolean(purchaseAccessError)}
           student={student}
           onPurchased={(examSlug) => {
             handlePaidUnlock(examSlug)
@@ -1284,15 +1561,15 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
         <h2 id="local-preflight-title">Prepare your exam</h2>
         <p className="portal-muted">{paper.title} · {paper.questions.length} questions · {Math.floor(paper.durationSeconds / 60)} minutes</p>
         <ul className="portal-checklist">
-          <li>Answers and scores are calculated in this browser and are not secure or verified by a server.</li>
-          <li>Changing tabs or leaving fullscreen records a local warning. Five warnings submit the attempt in this running page; browser checks can be bypassed.</li>
+          <li>Answers and scores are calculated in this browser and saved to your account. Practice scores are not secure or independently verified.</li>
+          <li>Changing tabs or leaving fullscreen records an activity warning in the database. Five warnings submit the attempt in this running page; browser checks can be bypassed.</li>
           <li>Camera preview is optional. If enabled, video remains in this page and is not recorded or uploaded.</li>
-          <li>Face-direction warnings are optional and estimate head orientation only; they do not track eye gaze or verify identity.</li>
-          <li>Account and payment details are handled by the server; exam attempts and local practice warnings remain browser-only.</li>
+          <li>Face-direction warnings are optional and estimate head orientation only; they do not track eye gaze or verify identity. Camera-based warning details are not stored or uploaded.</li>
+          <li>Login, logout, paper activity, answers, and results are saved to the database. Passwords, session tokens, and camera video are not included in activity records.</li>
         </ul>
         <label className="portal-consent">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          <span>I understand this is browser-only practice and consent to the local focus warnings.</span>
+          <span>I understand this is practice, and that my exam activity and answers are stored with my account.</span>
         </label>
         <label className="portal-consent">
           <input type="checkbox" checked={useCamera} onChange={(event) => { setUseCamera(event.target.checked); if (!event.target.checked) setAttentionMonitoring(false) }} />
@@ -1314,7 +1591,7 @@ function LocalPreflightDialog({ paper, onStart, onCancel }) {
   )
 }
 
-function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased }) {
+function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased, purchaseUnavailable = false }) {
   const [paymentNotice, setPaymentNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -1396,9 +1673,14 @@ function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased 
         <h2 id="local-paid-title">{purchased ? 'This paper is unlocked' : 'Purchase this Pro paper'}</h2>
         <p className="portal-muted">{format.title}</p>
         <div className="purchase-prompt-price">{formatMoney(format.priceMinor)} <span>one-time payment</span></div>
-        {!purchased && (
+        {!purchased && !purchaseUnavailable && (
           <p className="portal-alert portal-alert-warning" role="status">
             Payment is verified securely with Razorpay before Pro access is unlocked.
+          </p>
+        )}
+        {purchaseUnavailable && (
+          <p className="portal-alert portal-alert-warning" role="status">
+            Paid-paper purchases are unavailable until the server payment integration is configured.
           </p>
         )}
         {paymentNotice && <p className="portal-alert portal-alert-error" role="alert">{paymentNotice}</p>}
@@ -1408,9 +1690,9 @@ function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased 
             className="portal-primary-button"
             type="button"
             onClick={startPayment}
-            disabled={busy || purchased}
+            disabled={busy || purchased || purchaseUnavailable}
           >
-            {purchased ? 'Unlocked' : busy ? 'Opening checkout…' : `Pay ${formatMoney(format.priceMinor)}`}
+            {purchased ? 'Unlocked' : purchaseUnavailable ? 'Purchases unavailable' : busy ? 'Opening checkout…' : `Pay ${formatMoney(format.priceMinor)}`}
           </button>
         </div>
       </section>
@@ -1418,7 +1700,7 @@ function LocalPaidLockDialog({ format, onClose, purchased, student, onPurchased 
   )
 }
 
-function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, storageError }) {
+function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, onActivity, storageError }) {
   const [currentAttempt, setCurrentAttempt] = useState(attempt)
   const attemptRef = useRef(attempt)
   const [activeQuestion, setActiveQuestion] = useState(0)
@@ -1438,12 +1720,20 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
   const finishRef = useRef(() => {})
 
   const updateAttempt = useCallback((patch) => {
+    if (finishedRef.current) return attemptRef.current
     const updated = { ...attemptRef.current, ...patch }
     attemptRef.current = updated
     setCurrentAttempt(updated)
-    onSave(updated)
+    Promise.resolve(onSave(updated)).catch((error) => {
+      onError(messageFrom(error, 'Could not save this answer to your account.'))
+    })
     return updated
-  }, [onSave])
+  }, [onError, onSave])
+
+  function navigateQuestion(index) {
+    setActiveQuestion(index)
+    void onActivity('question_viewed', { paperId: paper.id, questionId: paper.questions[index]?.id })
+  }
 
   const finish = useCallback((reason, suppliedAttempt = attemptRef.current) => {
     if (finishedRef.current) return
@@ -1458,9 +1748,12 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
     const warnings = [...attemptRef.current.warnings, warning]
     const warningCount = warnings.length
     const updated = updateAttempt({ warnings, warningCount })
+    const cameraWarning = ['camera_stopped', 'face_not_visible', 'looking_away'].includes(type)
     setWarningNotice(warningCount >= warningLimit
       ? `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. This practice attempt is being submitted.`
-      : `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. This warning is saved in this browser.`)
+      : cameraWarning
+        ? `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. Camera-based warning details stay on this device.`
+        : `Warning ${warningCount}/${warningLimit}: ${type.replaceAll('_', ' ')}. This warning is saved to your account.`)
     window.clearTimeout(warningTimeoutRef.current)
     warningTimeoutRef.current = window.setTimeout(() => setWarningNotice(''), 7000)
     warningRef.current = false
@@ -1563,7 +1856,7 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
                 if (missingAt === null) missingAt = now
                 if (!missingWarned && now - missingAt >= 3000) {
                   missingWarned = true
-                  setFaceCheckStatus('Face not visible — local warning recorded')
+                  setFaceCheckStatus('Face not visible — warning recorded')
                   recordWarningRef.current('face_not_visible')
                 }
               } else {
@@ -1583,7 +1876,7 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
                   if (turnedAt === null) turnedAt = now
                   if (!awayWarned && now - turnedAt >= 2000) {
                     awayWarned = true
-                    setFaceCheckStatus('Head turned away — local warning recorded')
+                    setFaceCheckStatus('Head turned away — warning recorded')
                     recordWarningRef.current('looking_away')
                   }
                 } else {
@@ -1638,9 +1931,9 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
     <main className="portal-content exam-content">
       <div className="exam-header">
         <div>
-          <span className="portal-overline">{paper.examTitle} · OFFLINE PRACTICE</span>
+          <span className="portal-overline">{paper.examTitle} · PRACTICE EXAM</span>
           <h1>{paper.title}</h1>
-          <p>{answeredCount} of {paper.questions.length} answered · {currentAttempt.reviewed.length} marked for review · saved locally</p>
+          <p>{answeredCount} of {paper.questions.length} answered · {currentAttempt.reviewed.length} marked for review · saved to your account</p>
         </div>
         <div className={`exam-timer${secondsRemaining < 300 ? ' timer-warning' : ''}`} aria-live="polite">
           <span>TIME REMAINING</span><strong>{timeLabel}</strong>
@@ -1649,7 +1942,7 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
       <div className="exam-monitor-strip">
         {stream && <video ref={videoRef} autoPlay muted playsInline aria-label="Local camera preview" />}
         <div><strong>{cameraStatus}</strong><span>Camera is not recorded or uploaded.</span></div>
-        <div><strong>{fullscreenStatus}</strong><span>{currentAttempt.warningCount}/{warningLimit} local warnings</span></div>
+        <div><strong>{fullscreenStatus}</strong><span>{currentAttempt.warningCount}/{warningLimit} recorded warnings</span></div>
         {faceCheckStatus && <div><strong>{faceCheckStatus}</strong><span>On-device head-orientation estimate only.</span></div>}
       </div>
       <p className="portal-alert portal-alert-warning local-exam-disclaimer">
@@ -1683,11 +1976,11 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
             <button className="portal-secondary-button" type="button" onClick={toggleReview}>
               {currentAttempt.reviewed.includes(question.id) ? 'Remove review mark' : 'Mark for review'}
             </button>
-            <span className="exam-save-state">Saved on this device</span>
+            <span className="exam-save-state">{storageError ? 'Save failed' : 'Saved to your account'}</span>
           </div>
           <div className="exam-navigation">
-            <button className="portal-secondary-button" type="button" onClick={() => setActiveQuestion((index) => Math.max(0, index - 1))} disabled={activeQuestion === 0}>Previous</button>
-            <button className="portal-primary-button" type="button" onClick={() => setActiveQuestion((index) => Math.min(paper.questions.length - 1, index + 1))} disabled={activeQuestion === paper.questions.length - 1}>Next question</button>
+            <button className="portal-secondary-button" type="button" onClick={() => navigateQuestion(Math.max(0, activeQuestion - 1))} disabled={activeQuestion === 0}>Previous</button>
+            <button className="portal-primary-button" type="button" onClick={() => navigateQuestion(Math.min(paper.questions.length - 1, activeQuestion + 1))} disabled={activeQuestion === paper.questions.length - 1}>Next question</button>
           </div>
         </section>
 
@@ -1701,7 +1994,7 @@ function LocalExamRunner({ attempt, paper, stream, onSave, onFinish, onError, st
               if (index === activeQuestion) classes.push('palette-current')
               if (answered) classes.push('palette-answered')
               if (reviewed) classes.push('palette-review')
-              return <button className={classes.join(' ')} type="button" key={item.id} onClick={() => setActiveQuestion(index)} aria-label={`Go to question ${index + 1}`}>{index + 1}</button>
+              return <button className={classes.join(' ')} type="button" key={item.id} onClick={() => navigateQuestion(index)} aria-label={`Go to question ${index + 1}`}>{index + 1}</button>
             })}
           </div>
           <div className="palette-legend">
@@ -1751,20 +2044,20 @@ function LocalResultReport({
     <main className="portal-content">
       <div className="portal-page-heading">
         <div>
-          <span className="portal-overline">LOCAL PRACTICE RESULT</span>
+          <span className="portal-overline">PRACTICE RESULT</span>
           <h1>Your exam report</h1>
           <p>Submitted {formatDate(attempt.submittedAt)} · {attempt.submissionReason}</p>
         </div>
         <button className="portal-secondary-button" type="button" onClick={onBack}>Back to workspace</button>
       </div>
       <p className="portal-alert portal-alert-warning">
-        This result was calculated in your browser and is not an official or tamper-resistant score.
+      This result was calculated in your browser and saved to your account. It is not an official or tamper-resistant score.
       </p>
-      {syncStatus === 'syncing' && <p className="portal-alert" role="status">Saving this score to the admin dashboard…</p>}
-      {syncStatus === 'synced' && <p className="portal-alert portal-alert-success" role="status">Score synced to the admin dashboard.</p>}
+      {syncStatus === 'syncing' && <p className="portal-alert" role="status">Saving this result and answer details…</p>}
+      {syncStatus === 'synced' && <p className="portal-alert portal-alert-success" role="status">Result and answer details saved to your account.</p>}
       {syncStatus === 'error' && (
         <p className="portal-alert portal-alert-warning" role="alert">
-          This score remains saved on this device but could not be synced: {syncError}{' '}
+        The result could not be fully saved to your account: {syncError}{' '}
           <button type="button" className="portal-inline-button" onClick={onRetrySync}>Try again</button>
         </p>
       )}

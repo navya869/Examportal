@@ -494,7 +494,7 @@ function Footer() {
       })
       .then((health) => {
         if (active) {
-          setBackendStatus(health.status === 'success' && health.database === 'connected' ? 'connected' : 'unavailable')
+          setBackendStatus(health.success && health.database === 'connected' ? 'connected' : 'unavailable')
         }
       })
       .catch(() => {
