@@ -31,7 +31,7 @@ async function ensureDatabaseConnection() {
   }
 }
 
-if (process.env.VERCEL) {
+if (process.env.VERCEL || process.env.NETLIFY) {
   app.use("/api", async (req, res, next) => {
     try {
       await ensureDatabaseConnection();

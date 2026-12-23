@@ -41,6 +41,10 @@ Run frontend checks with `npm test`, `npm run lint`, and `npm run build`; run ba
 
 The root `vercel.json` deploys the Vite frontend and Express backend as Vercel Services and routes same-origin `/api` requests to Express. Keep the Vercel project root set to the repository root; the service runtimes are detected automatically, so do not set `nodejs22.x` in `vercel.json`.
 
+For a Netlify deployment, use the repository root as the base directory. `netlify.toml` builds the Vite frontend into `dist`, packages the Express backend as a Netlify Function, and proxies `/api/*` to it. `public/_redirects` sends direct `/admin` requests to the Vite app. Vercel's `services` configuration does not configure Netlify routing.
+
+In the Netlify site settings, configure `MONGODB_URI` and `JWT_SECRET` as environment variables available to **Functions**; do not put secrets in `netlify.toml` or prefix them with `VITE_`. Add the SMTP variables listed above only if password recovery should work. Redeploy after changing variables. If the site is intended to be public, disable Netlify Team protection; a protected site redirects visitors to a Netlify sign-in page before the app loads.
+
 Before deploying, open **Vercel Project Settings → Environment Variables** and add:
 
 - `MONGODB_URI`: the MongoDB connection string for the production database.
