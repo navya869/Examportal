@@ -559,13 +559,6 @@ function App() {
     return () => window.removeEventListener('popstate', syncRoute)
   }, [])
 
-  useEffect(() => {
-    if (!adminRoute) {
-      fetch('/api/analytics/visit', { method: 'POST', keepalive: true })
-        .catch((error) => console.warn('Website visit analytics could not be recorded.', error))
-    }
-  }, [adminRoute])
-
   function openStudentPortal(intent = null) {
     setExamIntent(intent)
     if (student) setPortalOpen(true)

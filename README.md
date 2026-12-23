@@ -29,7 +29,7 @@ To create or promote an administrator account, run this from `backend\`:
 npm run admin:create
 ```
 
-The command prompts for an email. It creates a new admin with a hidden, hashed password, or asks you to confirm promotion of an existing account while preserving its current password.
+The command prompts for an email. It creates a new admin with a hidden, hashed password, or asks you to confirm promotion of an existing account. Promotion preserves a valid existing password hash; if that hash is missing or invalid, the command prompts you to set a new password.
 
 Password recovery requires SMTP settings in `backend\.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `PUBLIC_BASE_URL`. For local development, set `PUBLIC_BASE_URL` to `http://127.0.0.1:5173`; production must use the trusted HTTPS site URL. Without these settings, recovery returns an unavailable response. Reset tokens are stored as hashes, expire after one hour, are single-use, and requests are limited to one email per account per minute.
 

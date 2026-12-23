@@ -7,6 +7,10 @@ const User = require("../models/user");
 
 class SetupError extends Error {}
 
+function hasValidPasswordHash(value) {
+  return typeof value === "string" && /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(value);
+}
+
 function prompt(question, { hidden = false } = {}) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     return Promise.reject(new SetupError("Run this command in an interactive terminal."));
@@ -46,6 +50,21 @@ function prompt(question, { hidden = false } = {}) {
   });
 }
 
+async function promptPasswordHash() {
+  const password = await prompt("Admin password (hidden): ", { hidden: true });
+  const passwordConfirmation = await prompt("Confirm password (hidden): ", { hidden: true });
+
+  if (password.length < 12 || Buffer.byteLength(password, "utf8") > 72) {
+    throw new SetupError("Password must be at least 12 characters and no more than 72 bytes.");
+  }
+
+  if (password !== passwordConfirmation) {
+    throw new SetupError("Passwords do not match.");
+  }
+
+  return bcrypt.hash(password, 12);
+}
+
 async function createAdmin() {
   if (!process.env.MONGODB_URI) {
     throw new SetupError("MONGODB_URI is not configured in backend/.env.");
@@ -58,13 +77,14 @@ async function createAdmin() {
 
   await mongoose.connect(process.env.MONGODB_URI);
 
-  const existingUser = await User.findOne({ email });
+  const existingUser = await User.findOne({ email }).select("+password");
 
   if (existingUser) {
     if (!existingUser.isActive) {
       throw new SetupError("This account is inactive and was not promoted.");
     }
 
+    const needsPassword = !hasValidPasswordHash(existingUser.password);
     const confirmation = (
       await prompt("Promote this existing account? Type yes to confirm: ")
     ).trim().toLowerCase();
@@ -72,27 +92,24 @@ async function createAdmin() {
       throw new SetupError("Admin setup cancelled.");
     }
 
+    if (needsPassword) {
+      existingUser.password = await promptPasswordHash();
+    }
     existingUser.role = "admin";
     await existingUser.save();
-    console.log("Admin account promoted. Sign in with its existing password.");
+    console.log(
+      needsPassword
+        ? "Admin account promoted with a new password."
+        : "Admin account promoted. Sign in with its existing password.",
+    );
   } else {
     const name = (await prompt("Admin name: ")).trim();
-    const password = await prompt("Admin password (hidden): ", { hidden: true });
-    const passwordConfirmation = await prompt("Confirm password (hidden): ", { hidden: true });
 
     if (!name) {
       throw new SetupError("Enter an admin name.");
     }
 
-    if (password.length < 12 || Buffer.byteLength(password, "utf8") > 72) {
-      throw new SetupError("Password must be at least 12 characters and no more than 72 bytes.");
-    }
-
-    if (password !== passwordConfirmation) {
-      throw new SetupError("Passwords do not match.");
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await promptPasswordHash();
     await User.create({
       name,
       email,
@@ -121,6 +138,10 @@ async function main() {
   }
 }
 
-process.stdin.setEncoding("utf8");
-require("node:readline").emitKeypressEvents(process.stdin);
-main();
+if (require.main === module) {
+  process.stdin.setEncoding("utf8");
+  require("node:readline").emitKeypressEvents(process.stdin);
+  main();
+}
+
+module.exports = { hasValidPasswordHash };
