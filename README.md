@@ -39,7 +39,18 @@ Run frontend checks with `npm test`, `npm run lint`, and `npm run build`; run ba
 
 ## Deployment
 
-The Vercel configuration deploys the Vite frontend and Express backend as services and routes same-origin `/api` requests to Express. Configure `MONGODB_URI`, `JWT_SECRET`, and any SMTP settings as Vercel environment variables for the backend. The backend connects to MongoDB when handling API requests. The Vite proxy in `vite.config.js` is for local development only.
+The root `vercel.json` deploys the Vite frontend and Express backend as Vercel Services and routes same-origin `/api` requests to Express. Keep the Vercel project root set to the repository root; the service runtimes are detected automatically, so do not set `nodejs22.x` in `vercel.json`.
+
+Before deploying, open **Vercel Project Settings → Environment Variables** and add:
+
+- `MONGODB_URI`: the MongoDB connection string for the production database.
+- `JWT_SECRET`: a unique, random secret for signing authentication tokens. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`.
+
+Enable both variables for the **Production** environment and for **Preview** if preview deployments need account features. Do not prefix these backend secrets with `VITE_`; that would expose them to the browser. Add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `PUBLIC_BASE_URL` only if password-recovery emails should work in production.
+
+If MongoDB Atlas is used, allow connections from the Vercel deployment using the project's supported static egress IPs where available. If the deployment has dynamic egress, Atlas may require a broader network access rule; use a strong database password and a database user with only the permissions this app needs. Save environment-variable changes and redeploy so the new deployment receives them.
+
+After deployment, open `https://<your-domain>/api/health`. A healthy backend responds with HTTP 200 and `"database":"connected"`. HTTP 503 with `"database":"disconnected"` means `MONGODB_URI` is missing, invalid, or the database is unreachable; check the Vercel environment variable and MongoDB network access. The Vite proxy in `vite.config.js` is for local development only.
 
 ## Account-backed practice
 
